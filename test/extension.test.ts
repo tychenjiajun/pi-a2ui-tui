@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { TSchema } from "typebox";
+import { Check } from "typebox/value";
 import a2uiTui from "../index.js";
 
 interface RegisteredTool {
   name: string;
   label: string;
   description: string;
-  parameters: unknown;
+  promptGuidelines?: string[];
+  parameters: TSchema;
   execute(
     toolCallId: string,
     params: Record<string, unknown>,
@@ -90,6 +93,38 @@ test("the extension registers the four A2UI tools and the focus shortcut", () =>
   for (const tool of tools.values()) {
     assert.ok(tool.description.length > 10);
     assert.ok(tool.parameters);
+  }
+});
+
+test("essential composition rules are in tool guidance without loading the optional skill", () => {
+  const { tools } = load();
+  const guidance = tools.get("present_a2ui")!.promptGuidelines?.join("\n") ?? "";
+  assert.match(guidance, /list_a2ui_catalogs/);
+  assert.match(guidance, /explicit submit action/);
+  assert.match(guidance, /update_a2ui/);
+  assert.match(guidance, /deleteSurface/);
+  assert.match(guidance, /User folding does not delete/);
+  assert.match(guidance, /ask_user-style/);
+  assert.match(guidance, /wait for a real submitted action/);
+  assert.match(guidance, /defaults are not consent/);
+  assert.match(guidance, /Prefer codemode/);
+  assert.match(guidance, /array of objects/);
+});
+
+test("A2UI tool schemas require real message objects rather than stringified JSON", () => {
+  const { tools } = load();
+  for (const name of ["present_a2ui", "update_a2ui"]) {
+    const schema = tools.get(name)!.parameters;
+    const base = name === "present_a2ui" ? { title: "Question" } : { surfaceId: "s1" };
+    const message =
+      name === "present_a2ui"
+        ? { version: "1.0", createSurface: { surfaceId: "s1" } }
+        : { version: "1.0", updateDataModel: { surfaceId: "s1", value: { answer: "yes" } } };
+    assert.equal(Check(schema, { ...base, messages: [message] }), true);
+    for (const item of [JSON.stringify(message), null, 42, [message]]) {
+      assert.equal(Check(schema, { ...base, messages: [item] }), false, `${name} rejects a non-object message`);
+    }
+    assert.equal(Check(schema, { ...base, messages: JSON.stringify([message]) }), false);
   }
 });
 

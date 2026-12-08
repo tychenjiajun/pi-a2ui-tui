@@ -9,15 +9,27 @@ import { A2uiInputError, errorMessage, isRecord, terminalText, type JsonValue } 
 const TOOL_NAMES = ["present_a2ui", "update_a2ui", "list_a2ui_catalogs", "call_a2ui_renderer"];
 const SURFACE_CARD_ENTRY = "a2ui-surface-card";
 
+// Keep envelope semantics in the SDK, but expose their required object shape
+// to tool callers so arrays of JSON strings are rejected at the tool boundary.
+const a2uiMessageParameter = Type.Object(
+  {},
+  {
+    additionalProperties: true,
+    description: "An A2UI v1.0 message object, not a string containing JSON.",
+  },
+);
+
 const presentParameters = Type.Object({
   title: Type.String({ minLength: 1, maxLength: 120, description: "Card title." }),
-  messages: Type.Array(Type.Any(), {
-    description: `A2UI v1.0 createSurface (catalogId ${TUI_CATALOG_ID}), updateComponents and updateDataModel messages for one surface.`,
+  messages: Type.Array(a2uiMessageParameter, {
+    description: `A2UI v1.0 createSurface (catalogId ${TUI_CATALOG_ID}), updateComponents and updateDataModel messages for one surface. Pass message objects, not JSON strings.`,
   }),
 });
 const updateParameters = Type.Object({
   surfaceId: Type.String({ minLength: 1, description: "ID of an existing live surface." }),
-  messages: Type.Array(Type.Any(), { description: "Ordered A2UI v1.0 updates, function messages or deleteSurface." }),
+  messages: Type.Array(a2uiMessageParameter, {
+    description: "Ordered A2UI v1.0 update, function or deleteSurface message objects, not JSON strings.",
+  }),
 });
 const catalogParameters = Type.Object({
   includeSchemas: Type.Optional(Type.Boolean({ description: "Include the full JSON Schema for the catalog." })),
@@ -80,12 +92,14 @@ export default function a2uiTui(pi: ExtensionAPI) {
     name: "present_a2ui",
     label: "Present A2UI",
     description:
-      "Draw an A2UI v1.0 surface in the terminal with pi-tui components. Returns immediately; the surface stays live across turns and actions arrive as follow-ups.",
-    promptSnippet: "Present an interactive A2UI surface in the terminal",
+      "Collect user input, choices or approval with an interactive A2UI v1.0 surface in the terminal. Returns before the user answers; the surface stays live across turns and actions arrive as follow-ups.",
+    promptSnippet: "Collect user input, choices or approval with an interactive A2UI surface",
     promptGuidelines: [
+      "Use for user decisions, clarification or approval before continuing, even if the user did not explicitly request a UI. This is an asynchronous ask_user-style interaction: wait for a real submitted action before gated work; rendering and prefilled defaults are not consent.",
       "Call list_a2ui_catalogs before composing a surface: this renderer implements a Pi terminal catalog, not the A2UI Basic Catalog.",
       "A surface is createSurface (catalogId urn:pi:a2ui:tui:v1) plus updateComponents/updateDataModel; the root component id is usually 'root'.",
       "Direct calls and codemode calls both render interactive cards. Input Enter needs an explicit submit action; users focus a surface with Ctrl+Alt+A, or Ctrl+Option+A on macOS.",
+      "Prefer codemode, when available, for complex payloads: JSON.parse a catalog-matched example or build bindings, actions, components and messages in small consts. Pass messages as an array of objects, not stringified JSON. Small direct calls remain supported.",
       "Own the surface lifecycle: reuse live surfaces with update_a2ui and send deleteSurface when completed, cancelled or superseded. User folding does not delete a surface; liveSurfaces in a2ui-context lists the current surfaces.",
     ],
     parameters: presentParameters,

@@ -12,6 +12,30 @@ pi install ./pi-a2ui-tui   # from this repo checkout
 
 The extension activates its four A2UI tools when a session starts. It keeps the protocol tool names (`present_a2ui`, `update_a2ui`, `list_a2ui_catalogs`, `call_a2ui_renderer`); if another A2UI extension already registered them, this one disables its tools for the session and warns instead of silently overriding.
 
+## Optional user-decision skill
+
+The package includes the renderer-agnostic [a2ui skill](skills/a2ui/SKILL.md). It helps the agent collect real user input, choices, clarification or approval—an asynchronous `ask_user`-style workflow, even when the user did not explicitly request a UI. Ordinary answers and progress reports stay as text. The skill discovers the active catalog rather than assuming terminal components or host metadata.
+
+Presenting is not answering: the agent must wait for an actual submitted decision before doing gated work. A displayed default is not consent. Tool schemas, essential guidance and the live catalog work without loading the skill.
+
+Package installation exports both the extension and its skill. To test both from this checkout (`-e` alone loads only the extension file):
+
+```bash
+pi -e ./index.ts --skill ./skills/a2ui
+```
+
+Try a natural decision request, without explicitly asking for UI:
+
+```text
+Before editing, ask me whether to change only the model download host,
+add a portable engine fallback, or replace the existing engine.
+Let me add optional constraints and wait for my decision before changing files.
+```
+
+See [question patterns](skills/a2ui/references/ask-user-patterns.md) for download preferences, scope clarification and publish/review/cancel approval. The runnable [ask-user example](examples/ask-user.json) targets this extension's terminal catalog; it is not a universal A2UI payload.
+
+For complex tool parameters, prefer codemode when available: parse a matching example or assemble small reusable objects, rather than hand-writing one giant nested literal. `messages` must be an array of message objects, not stringified JSON. Small direct calls remain supported. The [construction recipe](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) is exercised by the real-codemode integration tests.
+
 ## The catalog
 
 `list_a2ui_catalogs` returns the catalog `urn:pi:a2ui:tui:v1`. It contains only components that pi-tui actually implements:
@@ -112,7 +136,7 @@ pnpm lint
 
 - [docs/A2UI-TUI-ARCHITECTURE.md](docs/A2UI-TUI-ARCHITECTURE.md) — layers, state, limits
 - [examples](examples) — complete surfaces as JSON
-- [skills/a2ui-tui](skills/a2ui-tui) — composition guide for agents
+- [skills/a2ui](skills/a2ui) — catalog-driven user-decision workflow for agents
 
 ## License
 

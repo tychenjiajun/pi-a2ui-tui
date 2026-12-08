@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -182,6 +182,36 @@ test("real codemode calls mount an editable inline card without invoking the too
   ] }));`);
   assert.match(restored.render(48).join("\n"), /Surface deleted by the agent/);
   assert.equal(f.cards().length, 1);
+});
+
+test("the documented construction recipe builds and mounts a question through real codemode", async (t) => {
+  const f = await fixture(t);
+  const reference = readFileSync(new URL("../skills/a2ui/references/ask-user-patterns.md", import.meta.url), "utf8");
+  const block = reference.match(/```js\n([\s\S]*?)\n```/);
+  assert.ok(block, "the construction recipe includes executable JavaScript");
+  const examplePath = fileURLToPath(new URL("../examples/ask-user.json", import.meta.url));
+  const code = block[1]!.replace('"examples/ask-user.json"', JSON.stringify(examplePath));
+  const result = await f.run(code);
+  assert.notEqual(result.isError, true, JSON.stringify(result.content));
+  assert.equal(f.cards().length, 1);
+  const entry = f.cards()[0]!;
+  assert.ok(entry.type === "custom");
+  const card = f.session.extensionRunner.getEntryRenderer(CARD_ENTRY)!(entry, renderOptions, plainTheme);
+  assert.ok(card instanceof InlineSurfaceCard);
+  assert.equal(card.surface()!.id, "implementation-scope-built");
+  assert.equal(card.surface()!.dataModel.get("/requestId"), "scope-v2");
+  assert.deepEqual(card.surface()!.errors, []);
+  assert.match(plainBlock(card.render(96).join("\n")), /Confirm scope/);
+});
+
+test("codemode rejects stringified messages at the tool boundary without creating a surface", async (t) => {
+  const f = await fixture(t);
+  const params = presentParams("bad-shape");
+  const invalid = { ...params, messages: params.messages.map((message) => JSON.stringify(message)) };
+  const result = await f.run(`text(await tools.present_a2ui(${JSON.stringify(invalid)}));`);
+  assert.equal(result.isError, true);
+  assert.equal(f.cards().length, 0);
+  assert.ok(!f.manager.getBranch().some((entry) => entry.type === "custom" && entry.customType === "a2ui-surface"));
 });
 
 test("codemode can read, parse and present the shipped coffee-order example", async (t) => {

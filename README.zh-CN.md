@@ -12,6 +12,29 @@ pi install pi-a2ui-tui
 
 本扩展沿用协议工具名（`present_a2ui`、`update_a2ui`、`list_a2ui_catalogs`、`call_a2ui_renderer`）。若已有另一个 A2UI 扩展注册了同名工具，本扩展会关闭自己的工具并提示，而不是静默覆盖。
 
+## 可选的用户决策技能
+
+包内附带与渲染方式无关的 [a2ui 技能](skills/a2ui/SKILL.md)：当 Agent 需要用户输入、选择、澄清或批准后才能继续时，使用异步的 `ask_user` 式交互，即使用户没有明确要求 UI。普通回答、解释和进度报告仍使用文本。技能先发现活动目录，不假定终端组件或宿主 metadata。
+
+呈现 UI 不等于用户回答：Agent 必须等到实际提交的决策后才能执行依赖该答案的工作，默认选中项也不代表同意。不加载技能也能使用工具 schema、关键工具指引和实时目录。
+
+包安装同时导出扩展与技能。仓库内测试二者时使用以下命令（单独 `-e` 只加载扩展代码）：
+
+```bash
+pi -e ./index.ts --skill ./skills/a2ui
+```
+
+可以直接提出一个需要用户决策的任务，不必特意要求 UI：
+
+```text
+修改之前，先让我选择：只修改模型下载源、增加跨平台引擎回退，还是替换现有引擎。
+让我补充可选约束；等我实际提交决策后再修改文件。
+```
+
+[提问模式](skills/a2ui/references/ask-user-patterns.md) 包含下载偏好、实现范围澄清和发布/审阅/取消审批。[ask-user 示例](examples/ask-user.json) 是本扩展终端目录的可运行参考，不是通用 A2UI payload。
+
+复杂工具参数优先通过可用的 codemode 构造：解析匹配目录的示例，或组合小型、可复用对象，避免手写巨大的嵌套字面量。`messages` 必须是消息对象数组，不能是 JSON 字符串。简单的直接调用仍然支持。[参数构造示例](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) 已纳入真实 codemode 集成测试。
+
 ## 目录
 
 `list_a2ui_catalogs` 返回 `urn:pi:a2ui:tui:v1`。目录里只有 pi-tui 真正具备的组件：
@@ -106,7 +129,7 @@ pnpm typecheck
 pnpm lint
 ```
 
-更多：[docs/A2UI-TUI-ARCHITECTURE.md](docs/A2UI-TUI-ARCHITECTURE.md)、[examples](examples)、[skills/a2ui-tui](skills/a2ui-tui)。
+更多：[docs/A2UI-TUI-ARCHITECTURE.md](docs/A2UI-TUI-ARCHITECTURE.md)、[examples](examples)、[skills/a2ui](skills/a2ui)。
 
 ## 许可
 

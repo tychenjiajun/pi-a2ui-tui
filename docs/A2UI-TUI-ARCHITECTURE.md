@@ -17,6 +17,14 @@
 
 `createSurface.catalogId` 缺省时注入本扩展目录；指向其它目录（包括 A2UI Basic Catalog）时返回 `UNSUPPORTED_CATALOG` 错误，并提示调用 `list_a2ui_catalogs`。
 
+## 用户决策技能
+
+随包导出的 `skills/a2ui/SKILL.md` 是与渲染方式无关的用户决策流程：当 Agent 需要用户输入、选择、澄清或审批时主动使用 A2UI，而不是只在用户明确要求 UI 时才使用。它通过实时目录选择组件，不硬编码终端控件、快捷键或宿主 metadata；本扩展的可运行示例单独存放于 `examples/ask-user.json`。
+
+该流程可替代 `ask_user` 式提问，但不注册名为 `ask_user` 的工具。`present_a2ui` 返回后必须等待真实的提交 action，渲染成功、默认选项和局部编辑都不等于同意。关键等待规则也保留在工具指引中，不依赖技能加载。普通解释与状态报告不应因此变成表单。
+
+复杂参数优先在可用的 codemode 中解析匹配目录的 JSON 示例，或分块构造绑定、共享 action、组件及消息，不把巨大字面量简单搬进脚本。简单调用仍可直接执行。两个工具的参数 schema 将 `messages` 元素声明为 object，提前拒绝字符串化消息；完整的消息种类、字段和协议语义仍由 SDK 校验，不在扩展中重复实现。
+
 ## 焦点与输入
 
 - 卡片不会自动抢占焦点；`Ctrl+Alt+A`（macOS 为 `Ctrl+Option+A`）展开并聚焦最新 surface。全屏模式下点击卡片正文也能聚焦。

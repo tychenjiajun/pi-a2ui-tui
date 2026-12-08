@@ -1,0 +1,88 @@
+{
+  "title": "Choose implementation scope",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "implementation-scope",
+        "catalogId": "urn:pi:a2ui:tui:v1",
+        "components": [
+          {
+            "id": "root",
+            "component": "VStack",
+            "gap": 1,
+            "children": ["question", "scope", "notes", "cancel", "confirm"]
+          },
+          {
+            "id": "question",
+            "component": "Text",
+            "text": "How should I update the model integration? No changes will be made until you submit a decision."
+          },
+          {
+            "id": "scope",
+            "component": "SelectList",
+            "value": { "@path": "/scope" },
+            "options": [
+              {
+                "value": "mirror_only",
+                "label": "Only change the download host",
+                "description": "Keep the current engine and behavior."
+              },
+              {
+                "value": "add_fallback",
+                "label": "Add a portable fallback engine",
+                "description": "Keep the current engine; use the fallback where needed."
+              },
+              {
+                "value": "replace_engine",
+                "label": "Replace the existing engine",
+                "description": "Change the default implementation on every platform."
+              }
+            ]
+          },
+          {
+            "id": "notes",
+            "component": "Input",
+            "label": "Additional constraints (optional)",
+            "value": { "@path": "/notes" },
+            "submit": {
+              "event": {
+                "name": "decision-submitted",
+                "context": {
+                  "requestId": { "@path": "/requestId" },
+                  "scope": { "@path": "/scope" },
+                  "notes": { "@path": "/notes" }
+                }
+              }
+            }
+          },
+          {
+            "id": "cancel",
+            "component": "Text",
+            "text": "Cancel",
+            "action": {
+              "event": { "name": "decision-cancelled", "context": { "requestId": { "@path": "/requestId" } } }
+            }
+          },
+          {
+            "id": "confirm",
+            "component": "Text",
+            "text": "Confirm scope",
+            "bold": true,
+            "action": {
+              "event": {
+                "name": "decision-submitted",
+                "context": {
+                  "requestId": { "@path": "/requestId" },
+                  "scope": { "@path": "/scope" },
+                  "notes": { "@path": "/notes" }
+                }
+              }
+            }
+          }
+        ],
+        "dataModel": { "requestId": "scope-v1", "scope": "mirror_only", "notes": "" }
+      }
+    }
+  ]
+}
