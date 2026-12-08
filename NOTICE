@@ -1,0 +1,11 @@
+pi-a2ui-tui renders A2UI surfaces with @earendil-works/pi-tui components.
+
+Protocol handling, data binding, validation and formatting use
+@a2ui/web_core, licensed under Apache-2.0 by the A2UI project:
+https://github.com/a2ui-project/a2ui
+The packages and their transitive dependencies retain their own license
+notices.
+
+pi-a2ui-tui contains no browser, no Web Component runtime and no generated
+code execution: a surface is a bounded JSON document and every component is a
+pi-tui built-in.

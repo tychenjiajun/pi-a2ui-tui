@@ -1,0 +1,52 @@
+{
+  "title": "Release checklist",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "release-checklist",
+        "catalogId": "urn:pi:a2ui:tui:v1",
+        "components": [
+          {
+            "id": "root",
+            "component": "VStack",
+            "gap": 1,
+            "children": ["heading", "summary", "list", "spacer", "actions"]
+          },
+          {
+            "id": "heading",
+            "component": "Markdown",
+            "markdown": "## Release 0.1.0\nEverything below is a terminal row, not a web page."
+          },
+          { "id": "summary", "component": "Text", "text": "3 checks remaining", "variant": "caption" },
+          {
+            "id": "list",
+            "component": "VStack",
+            "children": { "componentId": "check", "path": "/checks" }
+          },
+          { "id": "check", "component": "Text", "text": { "@call": "formatString", "args": { "value": "• ${name}" } } },
+          { "id": "spacer", "component": "Spacer", "lines": 1 },
+          { "id": "actions", "component": "HStack", "gap": 2, "children": ["refresh", "approve"] },
+          {
+            "id": "refresh",
+            "component": "Text",
+            "text": "Re-check",
+            "color": "muted",
+            "action": { "event": { "name": "recheck" } }
+          },
+          {
+            "id": "approve",
+            "component": "Text",
+            "text": "Approve",
+            "color": "success",
+            "bold": true,
+            "action": { "event": { "name": "approve" } }
+          }
+        ],
+        "dataModel": {
+          "checks": [{ "name": "tests pass" }, { "name": "changelog updated" }, { "name": "docs regenerated" }]
+        }
+      }
+    }
+  ]
+}

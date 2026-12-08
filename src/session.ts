@@ -1,0 +1,338 @@
+import { randomUUID } from "node:crypto";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { TUI } from "@earendil-works/pi-tui";
+import { InlineSurfaceCard, type CardState } from "./card.js";
+import { Surface, type SurfaceError } from "./surface.js";
+import type { RenderHost } from "./renderer.js";
+import {
+  A2uiInputError,
+  errorMessage,
+  isRecord,
+  plainBlock,
+  protocolError,
+  terminalText,
+  type JsonValue,
+} from "./protocol.js";
+import { presentMessages, updateMessages } from "./snapshot.js";
+
+/** Styling used when there is no TUI (print/json mode): plain text. */
+const IDENTITY_THEME = {
+  fg: (_token: string, text: string) => text,
+  bg: (_token: string, text: string) => text,
+  bold: (text: string) => text,
+  italic: (text: string) => text,
+  underline: (text: string) => text,
+} as unknown as Theme;
+
+export interface SurfaceRecord {
+  surfaceId: string;
+  cardId: string;
+  title: string;
+  state: JsonValue[];
+}
+
+export interface PresentResult {
+  surfaceId: string;
+  cardId: string;
+  title: string;
+  warnings: string[];
+  errors: SurfaceError[];
+  /** Present in non-TUI modes: the surface rendered once as plain text. */
+  text?: string;
+}
+
+/**
+ * Owns live surfaces, their cards and persisted state. The agent manages their
+ * business lifecycle with create/update/delete messages; session cleanup only
+ * releases runtime resources and does not record business deletions.
+ */
+export class Session {
+  private context?: ExtensionContext;
+  private tui?: TUI;
+  private theme?: Theme;
+  private readonly surfaces = new Map<string, Surface>();
+  private readonly cards = new Map<string, InlineSurfaceCard>();
+  private readonly titles = new Map<string, string>();
+  private readonly errors = new Map<string, string>();
+  private readonly order: string[] = [];
+  private readonly persisted = new Map<string, string>();
+  private readonly themeProxy: Theme = new Proxy({} as Theme, {
+    get: (_target, property) => {
+      const theme = this.theme ?? IDENTITY_THEME;
+      const value = (theme as unknown as Record<string | symbol, unknown>)[property as string];
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(theme) : value;
+    },
+  });
+
+  constructor(private readonly pi: ExtensionAPI) {}
+
+  get isTui(): boolean {
+    return !!this.tui;
+  }
+
+  /** Capture the TUI and theme without rendering anything above the editor. */
+  bind(ctx: ExtensionContext): void {
+    this.context = ctx;
+    if (ctx.mode !== "tui" || this.tui) return;
+    ctx.ui.setWidget("pi-a2ui-tui:host", (tui, theme) => {
+      this.tui = tui;
+      this.theme = theme;
+      return {
+        render: () => [],
+        invalidate() {},
+        dispose: () => {
+          this.tui = undefined;
+          this.theme = undefined;
+          this.dispose();
+        },
+      };
+    });
+  }
+
+  requestRender(): void {
+    this.tui?.requestRender();
+  }
+
+  private host(onAction: RenderHost["onAction"]): RenderHost {
+    return {
+      ...(this.tui ? { tui: this.tui } : {}),
+      theme: this.themeProxy,
+      onInvalidate: () => this.requestRender(),
+      onAction,
+    };
+  }
+
+  card(record: { surfaceId: string; cardId: string; title: string }): InlineSurfaceCard {
+    const existing = this.cards.get(record.cardId);
+    if (existing) return existing;
+    const state = (): CardState => {
+      const error = this.errors.get(record.surfaceId);
+      if (error) return { kind: "error", message: error };
+      if (!this.surfaces.has(record.surfaceId)) return { kind: "waiting" };
+      return { kind: "ready" };
+    };
+    const card = new InlineSurfaceCard(
+      record.cardId,
+      {
+        theme: () => this.theme,
+        focus: (target) => this.focus(target),
+        blur: (target) => this.blur(target),
+        requestRender: () => this.requestRender(),
+        mouse: this.tui?.mode === "fullscreen",
+      },
+      () => this.surfaces.get(record.surfaceId),
+      () => this.titles.get(record.surfaceId) ?? record.title,
+      state,
+    );
+    this.cards.set(record.cardId, card);
+    return card;
+  }
+
+  private focus(card: InlineSurfaceCard): void {
+    if (!this.tui) return;
+    this.tui.setFocus(card);
+    card.focused = true;
+    this.requestRender();
+  }
+
+  private blur(card: InlineSurfaceCard): void {
+    if (!this.tui) return;
+    const tui = this.tui as TUI & { getFocusedComponent?(): unknown };
+    if (tui.getFocusedComponent?.() === card) this.tui.setFocus(null);
+    card.focused = false;
+    this.requestRender();
+  }
+
+  /** Give the newest ready surface the keyboard. */
+  focusNewest(): boolean {
+    for (const surfaceId of [...this.order].reverse()) {
+      const surface = this.surfaces.get(surfaceId);
+      if (!surface) continue;
+      const card = this.cards.get(surface.cardId);
+      if (!card) continue;
+      card.open = true;
+      this.focus(card);
+      return true;
+    }
+    return false;
+  }
+
+  present(params: { title: string; messages: unknown }): PresentResult {
+    const messages = presentMessages(params.messages);
+    const first = messages[0];
+    const create = isRecord(first) ? first.createSurface : undefined;
+    const surfaceId = isRecord(create) && typeof create.surfaceId === "string" ? create.surfaceId : "";
+    if (!surfaceId) throw new A2uiInputError("INVALID_A2UI", "A createSurface message is required.");
+    if (this.surfaces.has(surfaceId))
+      throw new A2uiInputError("INTEGRITY_ERROR", `Surface ${surfaceId} already exists; use update_a2ui.`, {
+        surfaceId,
+      });
+    const cardId = randomUUID();
+    const title = terminalText(params.title).slice(0, 120);
+    const surface = this.createSurface(surfaceId, cardId, title, messages);
+    this.surfaces.set(surfaceId, surface);
+    this.titles.set(surfaceId, title);
+    this.order.push(surfaceId);
+    this.card({ surfaceId, cardId, title });
+    this.persist({ surfaceId, cardId, title, state: surface.snapshot() });
+    return {
+      surfaceId,
+      cardId,
+      title,
+      warnings: surface.unsupportedComponents,
+      errors: surface.errors,
+      ...(this.tui ? {} : { text: plainBlock(surface.render(80).join("\n")) }),
+    };
+  }
+
+  update(
+    surfaceId: string,
+    messages: unknown,
+  ): {
+    deleted: boolean;
+    warnings: string[];
+    errors: SurfaceError[];
+    text?: string;
+  } {
+    const surface = this.surfaces.get(surfaceId);
+    if (!surface) throw new A2uiInputError("INTEGRITY_ERROR", `Unknown surface ${surfaceId}.`, { surfaceId });
+    const json = updateMessages(surfaceId, messages);
+    try {
+      surface.apply(json);
+    } catch (error) {
+      throw protocolError(error);
+    }
+    const deleting = json.some((message) => isRecord(message) && isRecord(message.deleteSurface));
+    if (deleting) {
+      const cardId = surface.cardId;
+      this.drop(surfaceId);
+      this.errors.set(surfaceId, "Surface deleted by the agent.");
+      this.pi.appendEntry("a2ui-surface-deleted", { surfaceId, cardId });
+      return { deleted: true, warnings: [], errors: [] };
+    }
+    const warnings = surface.unsupportedComponents;
+    this.persist({ surfaceId, cardId: surface.cardId, title: surface.title, state: surface.snapshot() });
+    return {
+      deleted: false,
+      warnings,
+      errors: surface.errors,
+      ...(this.tui ? {} : { text: plainBlock(surface.render(80).join("\n")) }),
+    };
+  }
+
+  private createSurface(surfaceId: string, cardId: string, title: string, messages: JsonValue[]): Surface {
+    const holder: { surface?: Surface } = {};
+    let created: Surface;
+    try {
+      created = new Surface({
+        surfaceId,
+        cardId,
+        title,
+        messages,
+        host: () =>
+          this.host((node, action) => {
+            holder.surface?.dispatch(node as never, action);
+          }),
+        onOutbound: (message, metadata) => {
+          this.pi.sendMessage(
+            {
+              customType: "a2ui-response",
+              content: JSON.stringify(metadata === undefined ? { message } : { message, metadata }),
+              display: true,
+              details: { surfaceId, cardId, title, value: message, ...(metadata ? { metadata } : {}) },
+            },
+            { deliverAs: "followUp", triggerTurn: true },
+          );
+        },
+        notify: (message, level) => this.context?.ui.notify(message, level ?? "warning"),
+        onInvalidate: () => this.requestRender(),
+      });
+    } catch (error) {
+      throw protocolError(error);
+    }
+    holder.surface = created;
+    return created;
+  }
+
+  private drop(surfaceId: string): void {
+    this.surfaces.get(surfaceId)?.dispose();
+    this.surfaces.delete(surfaceId);
+    this.titles.delete(surfaceId);
+    this.persisted.delete(surfaceId);
+    const index = this.order.indexOf(surfaceId);
+    if (index >= 0) this.order.splice(index, 1);
+    this.requestRender();
+  }
+
+  private persist(record: SurfaceRecord): void {
+    const signature = JSON.stringify([record.surfaceId, record.title, record.state]);
+    if (this.persisted.get(record.surfaceId) === signature) return;
+    this.persisted.set(record.surfaceId, signature);
+    this.pi.appendEntry("a2ui-surface", record);
+  }
+
+  /** Rebuild every surface recorded in the current branch. */
+  restore(ctx: ExtensionContext): void {
+    this.dispose();
+    const records = new Map<string, SurfaceRecord>();
+    const branch = ctx.sessionManager?.getBranch?.() ?? [];
+    for (const entry of branch) {
+      if (entry.type !== "custom" || !isRecord(entry.data)) continue;
+      const data = entry.data;
+      if (entry.customType === "a2ui-surface-deleted" && typeof data.surfaceId === "string") {
+        records.delete(data.surfaceId);
+        continue;
+      }
+      if (entry.customType !== "a2ui-surface") continue;
+      if (typeof data.surfaceId !== "string" || typeof data.cardId !== "string" || typeof data.title !== "string")
+        continue;
+      if (!Array.isArray(data.state)) continue;
+      records.set(data.surfaceId, {
+        surfaceId: data.surfaceId,
+        cardId: data.cardId,
+        title: terminalText(data.title).slice(0, 120),
+        state: data.state as JsonValue[],
+      });
+    }
+    for (const record of records.values()) {
+      try {
+        const surface = this.createSurface(record.surfaceId, record.cardId, record.title, record.state);
+        this.surfaces.set(record.surfaceId, surface);
+        this.titles.set(record.surfaceId, record.title);
+        this.order.push(record.surfaceId);
+      } catch (error) {
+        this.errors.set(record.surfaceId, errorMessage(error));
+      }
+    }
+  }
+
+  snapshotForTurn(): { model: Record<string, JsonValue>; snapshots: SurfaceRecord[] } {
+    const model: Record<string, JsonValue> = Object.create(null);
+    const snapshots: SurfaceRecord[] = [];
+    for (const [surfaceId, surface] of this.surfaces) {
+      snapshots.push({ surfaceId, cardId: surface.cardId, title: surface.title, state: surface.snapshot() });
+      if (surface.sendDataModel) model[surfaceId] = surface.model();
+    }
+    return { model, snapshots };
+  }
+
+  persistTurn(snapshots: SurfaceRecord[]): void {
+    for (const record of snapshots) this.persist(record);
+  }
+
+  surfaceIds(): string[] {
+    return [...this.surfaces.keys()];
+  }
+
+  dispose(): void {
+    for (const surface of this.surfaces.values()) surface.dispose();
+    this.surfaces.clear();
+    this.titles.clear();
+    this.errors.clear();
+    this.order.length = 0;
+    this.persisted.clear();
+    for (const card of this.cards.values()) card.focused = false;
+    this.cards.clear();
+    this.requestRender();
+  }
+}

@@ -1,0 +1,119 @@
+# pi-a2ui-tui
+
+Render [A2UI](https://a2ui.org/) v1.0 surfaces **inside the Pi terminal** using pi-tui built-in components. No browser, no Chromium, no Web Components, no agent-defined components: a surface is a bounded JSON document, and every component is a terminal primitive.
+
+The agent draws the surface and keeps talking. The surface stays live across turns, so declared user actions reach the agent as ordinary follow-up messages. Direct tool calls render in their tool-result row; calls from codemode mount the same interactive card through a durable UI-only session entry, without adding an LLM message or starting an extra turn.
+
+## Install
+
+```bash
+pi install ./pi-a2ui-tui   # from this repo checkout
+```
+
+The extension activates its four A2UI tools when a session starts. It keeps the protocol tool names (`present_a2ui`, `update_a2ui`, `list_a2ui_catalogs`, `call_a2ui_renderer`); if another A2UI extension already registered them, this one disables its tools for the session and warns instead of silently overriding.
+
+## The catalog
+
+`list_a2ui_catalogs` returns the catalog `urn:pi:a2ui:tui:v1`. It contains only components that pi-tui actually implements:
+
+| Component           | pi-tui              | Notes                                                                                                       |
+| ------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Text`              | `Text`              | plain or wrapped text; `variant`, `color` (theme token), `bold`, `italic`, `underline`, `maxLines`, padding |
+| `Markdown`          | `Markdown`          | themed Markdown with optional `maxLines`                                                                    |
+| `Box`               | `Box`               | `paddingX/Y`, `background` (theme token), `border`, one `child`                                             |
+| `VStack` / `HStack` | `VStack` / `HStack` | `children` (static ids or `{componentId, path}` template), `gap`, `align`                                   |
+| `Spacer`            | `Spacer`            | blank `lines`                                                                                               |
+| `Input`             | `Input`             | two-way `value` binding, `label`, `placeholder`, `submit` action, `@checks`                                 |
+| `SelectList`        | `SelectList`        | `options`, two-way `value` binding, `select` action                                                         |
+| `SettingsList`      | `SettingsList`      | `items` with per-item `path`, `change` action                                                               |
+| `Loader`            | `Loader`            | animated `message` (static text outside the TUI)                                                            |
+| `Image`             | `Image`             | `data:` URI or absolute local path; Kitty/iTerm2 only                                                       |
+
+There is deliberately **no** `Button`, `Card`, `Tabs`, `Modal`, `CheckBox`, `Slider`, `DateTimeInput`, `ChoicePicker`, `Icon`, `Video`, `AudioPlayer` or `Divider`. pi-tui has no such primitive, and pretending otherwise would be a fake UI. A surface using an unknown component renders a visible `⚠ unsupported component: X` line and reports the name in the tool result instead of failing.
+
+This is an A2UI **protocol client with a Pi-specific catalog**, not an implementation of the A2UI Basic Catalog. A `createSurface` that names another `catalogId` is rejected with an actionable error.
+
+## Protocol conformance (v1.0)
+
+The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/package/@a2ui/web_core) Core SDK; this extension adds transport, surface lifecycle and the terminal renderer. Protocol mechanics are not re-implemented:
+
+- **Envelopes** — `createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`, `callRendererFunction`, `agentFunctionResponse`, all validated by the SDK's v1.0 schemas. Progressive rendering buffers components until `root` arrives; a surface reports `Waiting for the surface root…` until then.
+- **Data binding** — JSON Pointers, relative paths in collection scopes, `@index`, `${…}` interpolation (`formatString`), protocol type conversion, two-way input writes that create missing paths, and upsert/`null`-delete `updateDataModel` semantics.
+- **Renderer logic** — `@checks` with `ValidationResult`/`DynamicBoolean` coercion; local function actions; `allowedCallers` and `requiresUserActivation` boundaries. A function the catalog does not implement is routed to the agent as `callAgentFunction`, and its `agentFunctionResponse` settles the binding.
+- **Renderer-to-agent messages** — `action` (resolved `userMessage` and `context`, ISO 8601 timestamp), `callAgentFunction`, a `rendererFunctionResponse` for every `callRendererFunction`, and `error`.
+- **Capabilities and sync** — `a2uiRendererCapabilities` comes from `getRendererCapabilities` over the live catalog, and `a2uiRendererDataModel` from `getRendererDataModel`, so the advertised catalog ids cannot drift from the rendered catalog; full definitions are served by `list_a2ui_catalogs`.
+- **Metadata** — surface and component `metadata.extensions`, UAX #31 validation, and the SDK accessor pattern (`metadata`, `setExtension`, `removeExtension`, `onMetadataChanged`). Unknown extension keys are accepted and ignored.
+- **Errors** — protocol codes with JSON Pointer paths: `VALIDATION_FAILED`, `UNALLOWED_PARENT`/`UNALLOWED_CHILD`, `INTEGRITY_ERROR`, `CATALOG_NOT_FOUND`, `EXPRESSION_ERROR`, `EXECUTION_ERROR`, `INVALID_FUNCTION_CALL`. Tool results use the standard error shape (`code`, `surfaceId`, `path`, `message`), and renderer evaluation failures appear in the tool result's `errors` plus the card.
+- **Accessibility** — `@accessibility.hidden` removes a subtree and its focus stops, `label`/`description` are exposed to the host, `live: polite|assertive` announces changed text, and labels are inferred from visible content when none are declared.
+
+The one deliberate exception is **catalogs**: the renderer implements the Pi terminal catalog, not the A2UI Basic Catalog.
+
+## Interaction
+
+Everything happens in one inline card per surface. A muted, wrapping footer explains how to focus it and switch controls; while focused, it also shows the current control's keys (including whether Input Enter has a submit action). Help stays outside the paged body.
+
+- Cards do not automatically take keyboard focus. `Ctrl+Alt+A` (`Ctrl+Option+A` on macOS) opens and focuses the newest surface. Clicking the body focuses it in fullscreen mode.
+- `Tab` / `Shift+Tab` move between interactive rows (`Input`, `SelectList`, `SettingsList`, and any component carrying an `action`).
+- `Enter` activates the focused action row or fires an Input's explicit `submit` action. An Input without `submit` does nothing on Enter; there is no implicit whole-surface submit. `Space` works on action-only rows.
+- `Esc` returns the keyboard to the prompt without destroying the surface.
+- `Ctrl+Q` folds the card and returns focus to the prompt; `Ctrl+Alt+A` opens and focuses the newest surface again.
+- `PgUp` / `PgDn` page a surface taller than 40 rows.
+
+Value edits write straight into the A2UI data model. `@checks` (`required`, `regex`, `length`, `numeric`, `email`) re-evaluate on every edit and the first failure renders under its field. An `action` — an event or a local function call — starts an agent turn; the surface survives it.
+
+## Surfaces and limits
+
+- The agent owns each surface's business lifecycle: create it, reuse it with `update_a2ui`, and send `deleteSurface` when completed, cancelled or superseded. There is no surface-count limit or automatic eviction.
+- Users interact with, focus and fold cards; folding or leaving a card does not delete its surface. The Pi-internal `a2ui-context` message lists all `liveSurfaces` (`surfaceId`, `title`) each turn so the agent can manage them.
+- A `present_a2ui`/`update_a2ui` call accepts 1–128 protocol messages, each ≤ 64 KiB total per call.
+- A rendered body is capped at **40 rows** per page.
+- `deleteSurface` records a business deletion and releases resources. Session switch, fork, tree navigation and shutdown only release runtime resources; all undeleted surfaces can be rebuilt from the selected branch's snapshots.
+- Actions are rate limited (5-token bucket, 500 ms refill) so a key-repeat loop cannot start an unbounded number of turns.
+
+## Persistence
+
+Each surface is persisted as a compact `createSurface` snapshot: resolved components plus the current data model, including local edits at every turn boundary. `sendDataModel: true` additionally shares the model with the agent in turn context and outbound action metadata; `liveSurfaces` is included regardless of this setting. There is no JavaScript heap to restore — only data. `deleteSurface` records a tombstone so deleted surfaces stay deleted after restore.
+
+## Not TUI mode
+
+In `print`, `json` and `rpc` modes there is no card, so `present_a2ui` renders the surface once to plain text and returns it in the tool result. Actions never fire because nothing is focused.
+
+## Remote and untrusted content
+
+`Image` accepts `data:` URIs and absolute local paths only; remote URLs are **not** fetched and render as `[image: alt]`. `openUrl` never opens anything: the URL is surfaced as a notification. All strings are terminal-sanitized (ANSI and bidi controls removed) before rendering.
+
+## Manual smoke test
+
+From this checkout, run `pi -e ./index.ts` in an interactive terminal (install dependencies with `pnpm install` first). Load the extension only once. Restart Pi after changes when testing with `-e`.
+
+Ask the agent:
+
+```text
+Call list_a2ui_catalogs, then use codemode to read and JSON.parse
+examples/coffee-order.json and call tools.present_a2ui with that object.
+Render the actual UI, not Markdown or a JSON listing.
+
+This is a demo; do not place a real order.
+Acknowledge name-submitted, size-changed and extras-changed events,
+but keep the surface alive. On confirm, summarize the selected values
+and send deleteSurface; on cancel, send deleteSurface.
+```
+
+Press **Ctrl+Alt+A** (**Ctrl+Option+A** on macOS), type a name and press Enter: the example's `Input.submit` emits `name-submitted`. Use Tab/Shift+Tab for other controls, Esc to return to the prompt, and Ctrl+Q to fold without deleting. Use a fresh session or delete the old `coffee-order` surface before presenting the example again.
+
+## Development
+
+```bash
+pnpm install
+pnpm test        # node:test via tsx
+pnpm typecheck
+pnpm lint
+```
+
+- [docs/A2UI-TUI-ARCHITECTURE.md](docs/A2UI-TUI-ARCHITECTURE.md) — layers, state, limits
+- [examples](examples) — complete surfaces as JSON
+- [skills/a2ui-tui](skills/a2ui-tui) — composition guide for agents
+
+## License
+
+MIT. See [NOTICE](NOTICE) for the A2UI protocol dependency.

@@ -1,0 +1,74 @@
+{
+  "title": "Coffee order",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "coffee-order",
+        "catalogId": "urn:pi:a2ui:tui:v1",
+        "sendDataModel": true,
+        "components": [
+          { "id": "root", "component": "Box", "paddingX": 1, "paddingY": 0, "border": true, "child": "stack" },
+          {
+            "id": "stack",
+            "component": "VStack",
+            "gap": 1,
+            "children": ["title", "name", "size", "extras", "actions"]
+          },
+          { "id": "title", "component": "Text", "text": "Two flat whites", "variant": "heading" },
+          {
+            "id": "name",
+            "component": "Input",
+            "label": "Name for the cup",
+            "placeholder": "Ada",
+            "value": { "@path": "/name" },
+            "submit": { "event": { "name": "name-submitted", "context": { "name": { "@path": "/name" } } } },
+            "@checks": [
+              {
+                "condition": { "@call": "required", "args": { "value": { "@path": "/name" } } },
+                "message": "A name keeps the queue honest"
+              }
+            ]
+          },
+          {
+            "id": "size",
+            "component": "SelectList",
+            "options": [
+              { "label": "Small", "value": "s", "description": "180 ml" },
+              { "label": "Medium", "value": "m", "description": "240 ml" },
+              { "label": "Large", "value": "l", "description": "360 ml" }
+            ],
+            "value": { "@path": "/size" },
+            "select": { "event": { "name": "size-changed", "context": { "size": { "@path": "/size" } } } }
+          },
+          {
+            "id": "extras",
+            "component": "SettingsList",
+            "items": [
+              { "id": "milk", "label": "Milk", "path": "/milk", "values": ["whole", "oat", "soy"] },
+              { "id": "syrup", "label": "Syrup", "path": "/syrup", "values": ["none", "vanilla", "caramel"] }
+            ],
+            "change": { "event": { "name": "extras-changed" } }
+          },
+          { "id": "actions", "component": "HStack", "gap": 2, "children": ["cancel", "confirm"] },
+          {
+            "id": "cancel",
+            "component": "Text",
+            "text": "Cancel",
+            "color": "muted",
+            "action": { "event": { "name": "cancel" } }
+          },
+          {
+            "id": "confirm",
+            "component": "Text",
+            "text": "Place order",
+            "color": "accent",
+            "bold": true,
+            "action": { "event": { "name": "confirm" } }
+          }
+        ],
+        "dataModel": { "name": "", "size": "m", "milk": "whole", "syrup": "none" }
+      }
+    }
+  ]
+}
