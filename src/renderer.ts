@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import {
   Image,
@@ -17,7 +17,7 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import { stripVTControlCharacters } from "node:util";
+import { sanitizeText } from "./protocol.js";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { getValue } from "@a2ui/web_core/reactivity";
 import { ResolvedBinding, isComponentNode, type ComponentNode } from "@a2ui/web_core/resolution";
@@ -67,6 +67,34 @@ export function settingsListTheme(theme: Theme) {
     hint: (text: string) => theme.fg("dim", text),
   };
 }
+
+/**
+ * Themes are applied as literal escape codes inside rendered lines, so cached
+ * lines must be invalidated when the user switches themes mid-session. Every
+ * token a cached widget may emit is sampled: markdown renders through the
+ * `md*` tokens, which can move without `accent` moving.
+ */
+const CACHED_THEME_TOKENS = [
+  "accent",
+  "muted",
+  "error",
+  "border",
+  "mdHeading",
+  "mdLink",
+  "mdLinkUrl",
+  "mdCode",
+  "mdCodeBlock",
+  "mdCodeBlockBorder",
+  "mdQuote",
+  "mdQuoteBorder",
+  "mdHr",
+  "mdListBullet",
+] as const;
+
+function themeSignature(theme: Theme): string {
+  return CACHED_THEME_TOKENS.map((token) => theme.fg(token, "|")).join("");
+}
+
 export type Props = Record<string, unknown>;
 
 export interface RenderHost {
@@ -128,14 +156,7 @@ export function writable(input: unknown): ((next: unknown) => void) | undefined 
 
 /** Surface text is untrusted: never let it move the cursor or reorder the screen. */
 export function clean(text: string): string {
-  // oxlint-disable-next-line eslint/no-control-regex -- terminal injection is the target
-  return (
-    stripVTControlCharacters(text)
-      // oxlint-disable-next-line eslint/no-control-regex -- APC markers are the target
-      .replace(/\u001b_[^\u0007]*\u0007/g, "")
-      // oxlint-disable-next-line eslint/no-control-regex -- bidi overrides are the target
-      .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
-  );
+  return sanitizeText(text, true);
 }
 
 export function asString(input: unknown, fallback = ""): string {
@@ -651,18 +672,36 @@ class TextWidget extends Widget {
 }
 
 class MarkdownWidget extends TextWidget {
+  private readonly cache = new Map<string, string[]>();
   protected override text(): string {
     return asString(this.props.markdown);
   }
   override render(width: number): string[] {
-    let lines = new Markdown(this.text(), 0, 0, markdownTheme(this.theme()) as never).render(width);
+    const markdown = this.text();
+    const theme = this.theme();
+    const key = [
+      width,
+      this.interactive ? 1 : 0,
+      this.focused ? 1 : 0,
+      asNumber(this.props.maxLines) ?? "",
+      themeSignature(theme),
+      markdown,
+    ].join("\u0000");
+    const cached = this.cache.get(key);
+    if (cached) return cached;
+    // Parsing and wrapping markdown is the expensive part of a frame, and
+    // measurement plus layout can ask for the same width twice.
+    let lines = new Markdown(markdown, 0, 0, markdownTheme(theme) as never).render(width);
     const maxLines = asNumber(this.props.maxLines);
     if (maxLines !== undefined && lines.length > maxLines) lines = lines.slice(0, maxLines);
     if (this.interactive) {
-      const marker = this.focused ? this.theme().fg("accent", "▸ ") : "  ";
+      const marker = this.focused ? theme.fg("accent", "▸ ") : "  ";
       lines = lines.map((line) => marker + line);
     }
-    return clipLines(lines, width);
+    const rendered = clipLines(lines, width);
+    if (this.cache.size >= 8) this.cache.clear();
+    this.cache.set(key, rendered);
+    return rendered;
   }
 }
 
@@ -712,12 +751,17 @@ class VStackWidget extends StackWidget {
 class HStackWidget extends StackWidget {
   render(width: number): string[] {
     if (!this.kids.length) return [];
-    const intrinsic = this.kids.map((kid) =>
-      kid.render(width).reduce((max, line) => Math.max(max, naturalWidth(line)), 0),
-    );
+    // Column widths need every child's natural width, so the first pass measures
+    // at the full width. Reuse those lines where the column keeps that width.
+    const measured = this.kids.map((kid) => kid.render(width));
+    const intrinsic = measured.map((lines) => lines.reduce((max, line) => Math.max(max, naturalWidth(line)), 0));
     const total = intrinsic.reduce((sum, value) => sum + value, 0) + this.gap * (this.kids.length - 1);
     const widths = total <= width ? this.grow(intrinsic, width - total) : this.shrink(intrinsic, width);
-    const rendered = this.kids.map((kid, index) => (widths[index] === 0 ? [] : kid.render(widths[index]!)));
+    const rendered = this.kids.map((kid, index) => {
+      const columnWidth = widths[index]!;
+      if (columnWidth === 0) return [];
+      return columnWidth === width ? measured[index]! : kid.render(columnWidth);
+    });
     const height = rendered.reduce((max, lines) => Math.max(max, lines.length), 0);
     const out = Array.from({ length: height }, () => "");
     let x = 0;
@@ -1027,24 +1071,54 @@ class LoaderWidget extends Widget {
   }
 }
 
+/** Local images are read on the render path: bound both file size and decoded URI size. */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_URI_CHARS = Math.ceil((MAX_IMAGE_BYTES * 4) / 3);
+
+/** Decode a `data:` URI or a local image file within the size budget. */
+export function imageSource(source: string): { base64: string; mime: string } | undefined {
+  if (!source) return undefined;
+  try {
+    const data = source.startsWith("data:") ? parseDataUri(source) : localImage(source);
+    if (!data || !data.mime.startsWith("image/")) return undefined;
+    return data;
+  } catch {
+    // Unreadable paths fail closed: races, permissions and symlink loops are not images.
+    return undefined;
+  }
+}
+
 class ImageWidget extends TextWidget {
-  private cacheKey = "";
-  private cached?: Component;
+  private signature = "";
+  private readonly cache = new Map<number, Component | undefined>();
   override render(width: number): string[] {
     const alt = asString(this.props.alt, "image");
     const source = asString(this.props.src);
-    const key = JSON.stringify([source, alt, this.props.maxWidthCells, this.props.maxHeightCells, width]);
-    if (key !== this.cacheKey) {
-      this.cacheKey = key;
-      this.cached = this.decode(source, alt, width);
+    const theme = this.theme();
+    const signature = JSON.stringify([
+      source,
+      alt,
+      this.props.maxWidthCells,
+      this.props.maxHeightCells,
+      getCapabilities().images,
+      themeSignature(theme),
+    ]);
+    if (signature !== this.signature) {
+      this.signature = signature;
+      this.cache.clear();
     }
-    if (!this.cached) {
-      const marker = this.interactive ? (this.focused ? this.theme().fg("accent", "▸ ") : "  ") : "";
-      return [marker + this.theme().fg("muted", `[image: ${alt}]`)];
+    if (!this.cache.has(width)) {
+      if (this.cache.size >= 4) this.cache.clear();
+      this.cache.set(width, this.decode(source, alt, width));
     }
-    const lines = [...this.cached.render(width)];
+    const image = this.cache.get(width);
+    if (!image) {
+      const marker = this.interactive ? (this.focused ? theme.fg("accent", "▸ ") : "  ") : "";
+      return [marker + theme.fg("muted", `[image: ${alt}]`)];
+    }
+    const lines = [...image.render(width)];
     if (!this.interactive) return lines;
-    const marker = this.focused ? this.theme().fg("accent", "▸ ") : "  ";
+    const marker = this.focused ? theme.fg("accent", "▸ ") : "  ";
     return [marker + (lines[0] ?? ""), ...lines.slice(1)];
   }
   private decode(source: string, alt: string, width: number): Component | undefined {
@@ -1052,13 +1126,8 @@ class ImageWidget extends TextWidget {
     const capability = getCapabilities().images;
     if (capability !== "kitty" && capability !== "iterm2") return undefined;
     try {
-      const data = source.startsWith("data:")
-        ? parseDataUri(source)
-        : isAbsolute(source)
-          ? { base64: readFileSync(source).toString("base64"), mime: mimeOf(source) }
-          : undefined;
+      const data = imageSource(source);
       if (!data) return undefined;
-      if (!data.mime.startsWith("image/")) return undefined;
       return new Image(
         data.base64,
         data.mime,
@@ -1075,6 +1144,18 @@ class ImageWidget extends TextWidget {
   }
 }
 
+/** A regular local image file within the size budget; anything else is ignored. */
+function localImage(path: string): { base64: string; mime: string } | undefined {
+  if (!isAbsolute(path)) return undefined;
+  const mime = mimeOf(path);
+  if (!mime.startsWith("image/")) return undefined;
+  const stat = statSync(path);
+  if (!stat.isFile() || stat.size === 0 || stat.size > MAX_IMAGE_BYTES) return undefined;
+  const buffer = readFileSync(path);
+  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) return undefined;
+  return { base64: buffer.toString("base64"), mime };
+}
+
 function mimeOf(path: string): string {
   const lower = path.toLowerCase();
   if (lower.endsWith(".png")) return "image/png";
@@ -1085,9 +1166,11 @@ function mimeOf(path: string): string {
 }
 
 function parseDataUri(uri: string): { base64: string; mime: string } | undefined {
+  if (uri.length > MAX_IMAGE_URI_CHARS) return undefined;
   const match = /^data:([^;,]+);base64,(.+)$/s.exec(uri);
-  if (!match) return undefined;
-  return { mime: match[1]!, base64: match[2]! };
+  const base64 = match?.[2];
+  if (!match || !base64 || base64.length > MAX_IMAGE_URI_CHARS) return undefined;
+  return { mime: match[1]!, base64 };
 }
 
 class UnsupportedWidget extends Widget {

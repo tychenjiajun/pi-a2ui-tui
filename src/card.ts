@@ -19,6 +19,8 @@ export interface CardHooks {
   blur(card: InlineSurfaceCard): void;
   requestRender(): void;
   mouse: boolean;
+  /** Whether shortcut and help lines around the body are shown. Default: true. */
+  guidance?(): boolean;
 }
 
 export type CardState = { kind: "waiting" } | { kind: "ready" } | { kind: "error"; message: string };
@@ -70,6 +72,7 @@ export class InlineSurfaceCard implements Component {
   render(available: number): string[] {
     this.width = Math.max(1, Math.min(MAX_COLUMNS, available));
     const theme = this.hooks.theme();
+    const guidance = this.hooks.guidance?.() ?? true;
     const title = this.title();
     this.bodyHeight = 0;
     const action = truncateToWidth(
@@ -94,8 +97,11 @@ export class InlineSurfaceCard implements Component {
       return [header, theme ? theme.fg("error", line) : line];
     }
     if (!this.open) {
-      const summary = `${this.pages.rows} row${this.pages.rows === 1 ? "" : "s"} · ${this.hooks.mouse ? "click to open" : `${FOCUS_SHORTCUT} open newest`}`;
-      const lines = [header, ...this.helpLines(summary)];
+      const lines = [header];
+      if (guidance) {
+        const summary = `${this.pages.rows} row${this.pages.rows === 1 ? "" : "s"} · ${this.hooks.mouse ? "click to open" : `${FOCUS_SHORTCUT} open newest`}`;
+        lines.push(...this.helpLines(summary));
+      }
       this.height = lines.length;
       return lines;
     }
@@ -106,7 +112,8 @@ export class InlineSurfaceCard implements Component {
     this.bodyHeight = slice.length;
     const lines = [header, ...slice];
     if (this.pages.pages > 1) {
-      const position = `rows ${start + 1}–${start + slice.length} of ${this.body.length} · PgUp/PgDn`;
+      const rows = `rows ${start + 1}–${start + slice.length} of ${this.body.length}`;
+      const position = guidance ? `${rows} · PgUp/PgDn` : rows;
       lines.push(theme ? theme.fg("muted", truncateToWidth("  " + position, this.width)) : position);
     }
     const warnings = surface?.unsupportedComponents ?? [];
@@ -123,7 +130,7 @@ export class InlineSurfaceCard implements Component {
       : [`${FOCUS_SHORTCUT} focus newest`, ...(this.hooks.mouse ? ["click body to focus"] : [])];
     if (surface?.renderer.stopsCount) hints.push("Tab next", "Shift+Tab previous");
     hints.push("Esc chat", "Ctrl+Q fold");
-    lines.push(...this.helpLines(hints.join(" · ")));
+    if (guidance) lines.push(...this.helpLines(hints.join(" · ")));
     this.renderText = lines.join("\n");
     this.height = lines.length;
     return lines;

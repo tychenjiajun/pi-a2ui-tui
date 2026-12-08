@@ -272,6 +272,9 @@ values (\`{"@path": "/pointer"}\`, \`{"@call": "formatCurrency", "args": {...}}\
 
 ## Composition
 
+- This listing is an index of component and function names. Call
+  \`list_a2ui_catalogs\` with \`includeSchemas: true\` for the exact prop types,
+  bindings, actions and validation rules before composing a surface.
 - Put exactly one root component on a surface. It is usually a \`VStack\` inside
   a \`Box\` so the panel has a background and padding.
 - \`VStack\` and \`HStack\` take \`children\`: an array of component ids, or a
@@ -329,12 +332,3 @@ export const tuiCatalog = new Catalog(
 );
 
 export const defaultRegistry = new CatalogRegistry([tuiCatalog], TUI_CATALOG_ID);
-
-/** The published catalog document, sent to the agent by `list_a2ui_catalogs`. */
-export function catalogDefinition(includeSchema: boolean): Record<string, unknown> {
-  const document = tuiCatalog.toJson() as Record<string, unknown>;
-  if (includeSchema) return document;
-  const trimmed = { ...document };
-  delete trimmed.$defs;
-  return trimmed;
-}

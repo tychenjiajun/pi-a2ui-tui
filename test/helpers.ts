@@ -30,14 +30,14 @@ export interface SurfaceFixture {
 export function createSurface(
   components: Array<Record<string, unknown>>,
   dataModel: Record<string, JsonValue> = {},
-  options: { title?: string; sendDataModel?: boolean; catalogId?: string | null } = {},
+  options: { title?: string; sendDataModel?: boolean; catalogId?: string | null; theme?: Theme } = {},
 ): SurfaceFixture {
   const outbound: SurfaceFixture["outbound"] = [];
   const notices: string[] = [];
   const counters = { renders: 0 };
   const holder: { surface?: Surface } = {};
   const host: RenderHost = {
-    theme: plainTheme,
+    theme: options.theme ?? plainTheme,
     onInvalidate: () => {
       counters.renders++;
     },

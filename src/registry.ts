@@ -1,5 +1,5 @@
 import type { Catalog, ComponentApi, FunctionImplementation } from "@a2ui/web_core/catalog";
-import { A2uiInputError } from "./protocol.js";
+import { A2uiInputError, isRecord } from "./protocol.js";
 
 export type RuntimeCatalog = Catalog<ComponentApi, FunctionImplementation>;
 
@@ -38,11 +38,65 @@ export class CatalogRegistry {
     return catalog;
   }
 
+  /**
+   * Catalog documents. With schemas, the full JSON Schema. Without, a compact
+   * index of component and function names with their props: removing only
+   * `$defs` saved ~5% while leaving the document without its union types.
+   */
   definitions(includeSchemas = false): Record<string, unknown>[] {
     return this.catalogs.map((catalog) => {
-      const document = { ...catalog.toJson() } as Record<string, unknown>;
-      if (!includeSchemas) delete document.$defs;
-      return document;
+      const document = catalog.toJson() as unknown as CatalogDocument;
+      return includeSchemas ? ({ ...document } as Record<string, unknown>) : leanDefinition(document);
     });
   }
+}
+
+interface CatalogDocument {
+  protocolVersion?: unknown;
+  catalogId: string;
+  instructions?: unknown;
+  components?: Record<string, unknown>;
+  functions?: Record<string, unknown>;
+}
+
+/** Prop names of a component or function-argument schema, including `allOf` mixins. */
+function schemaProps(schema: unknown): string[] {
+  const names = new Set<string>();
+  const collect = (properties: unknown): void => {
+    for (const name of Object.keys(isRecord(properties) ? properties : {})) if (name !== "component") names.add(name);
+  };
+  if (isRecord(schema)) {
+    collect(schema.properties);
+    for (const part of Array.isArray(schema.allOf) ? schema.allOf : [])
+      collect(isRecord(part) ? part.properties : undefined);
+  }
+  return [...names];
+}
+
+function functionArgs(schema: unknown): unknown {
+  return isRecord(schema) && isRecord(schema.properties) ? schema.properties.args : undefined;
+}
+
+/** An index of a catalog's components and functions, with no schema bodies. */
+function leanDefinition(document: CatalogDocument): Record<string, unknown> & { catalogId: string } {
+  const components = Object.fromEntries(
+    Object.entries(document.components ?? {}).map(([name, schema]) => [name, { props: schemaProps(schema) }]),
+  );
+  const functions = Object.fromEntries(
+    Object.entries(document.functions ?? {}).map(([name, schema]) => [
+      name,
+      {
+        ...(isRecord(schema) && typeof schema.description === "string" ? { description: schema.description } : {}),
+        ...(isRecord(schema) && typeof schema.returnType === "string" ? { returnType: schema.returnType } : {}),
+        props: schemaProps(functionArgs(schema)),
+      },
+    ]),
+  );
+  return {
+    ...(document.protocolVersion !== undefined ? { protocolVersion: document.protocolVersion } : {}),
+    catalogId: document.catalogId,
+    ...(document.instructions !== undefined ? { instructions: document.instructions } : {}),
+    components,
+    functions,
+  };
 }

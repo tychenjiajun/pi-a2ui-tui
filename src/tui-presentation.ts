@@ -47,6 +47,27 @@ export function installTuiPresentation(pi: ExtensionAPI, session: Session): A2ui
       if (!session.focusNewest()) ctx.ui.notify("No live A2UI surface to focus.", "info");
     },
   });
+  // The single command that governs the interaction hints around a surface.
+  pi.registerCommand("a2ui-guidance", {
+    description: "Show or hide the A2UI surface interaction hints",
+    getArgumentCompletions: (prefix) => {
+      const items = [
+        { value: "on", label: "on — show the interaction hints" },
+        { value: "off", label: "off — hide the interaction hints" },
+      ].filter((item) => item.value.startsWith(prefix.trim().toLowerCase()));
+      return items.length ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const request = args.trim().toLowerCase();
+      if (request && request !== "on" && request !== "off") {
+        ctx.ui.notify("Usage: /a2ui-guidance [on|off]", "warning");
+        return;
+      }
+      const visible = request ? request === "on" : !session.guidance;
+      session.setGuidance(visible);
+      ctx.ui.notify(`A2UI interaction hints ${visible ? "shown" : "hidden"}.`, "info");
+    },
+  });
 
   return {
     present_a2ui: {

@@ -210,6 +210,22 @@ test("present rejects a duplicate surface id", () => {
   session.dispose();
 });
 
+test("a surface id reused after deleteSurface carries no deletion tombstone", () => {
+  const entries: Entry[] = [];
+  const session = new Session(fakePi(entries));
+  try {
+    session.present({ title: "Order", messages: presentMessages() });
+    session.update("s1", [{ version: "1.0", deleteSurface: { surfaceId: "s1" } }]);
+    const again = session.present({ title: "Second order", messages: presentMessages({ name: "Grace" }) });
+    const frame = plainBlock(session.card(again).render(40).join("\n"));
+    assert.doesNotMatch(frame, /Surface deleted/);
+    assert.match(frame, /Grace/);
+    assert.deepEqual(session.surfaceIds(), ["s1"]);
+  } finally {
+    session.dispose();
+  }
+});
+
 test("interactive edits persist through snapshots", () => {
   const entries: Entry[] = [];
   const session = new Session(fakePi(entries));

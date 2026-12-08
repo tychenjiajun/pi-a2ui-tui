@@ -60,7 +60,12 @@ const updateParameters = Type.Object({
   }),
 });
 const catalogParameters = Type.Object({
-  includeSchemas: Type.Optional(Type.Boolean({ description: "Include the full JSON Schema for each catalog." })),
+  includeSchemas: Type.Optional(
+    Type.Boolean({
+      description:
+        "Include full component and function JSON Schemas. Omit for a compact index of component/function names and their props.",
+    }),
+  ),
 });
 const rendererParameters = Type.Object({
   message: Type.Any({ description: "A2UI v1.0 callRendererFunction envelope without a surfaceId." }),
@@ -122,7 +127,7 @@ export function registerA2uiTools(
     promptSnippet: "Collect user input, choices or approval with an A2UI surface",
     promptGuidelines: [
       "Use for user decisions, clarification or approval before continuing, even if the user did not explicitly request a UI. This is an asynchronous ask_user-style interaction: wait for a real submitted action before gated work; rendering and prefilled defaults are not consent.",
-      "Call list_a2ui_catalogs before composing a surface. Use an advertised catalog, not an assumed A2UI Basic Catalog; omission uses the advertised default.",
+      "Call list_a2ui_catalogs before composing a surface. Use an advertised catalog, not an assumed A2UI Basic Catalog; omission uses the advertised default. Pass includeSchemas: true for prop types, bindings, actions and validation rules.",
       "A surface is createSurface plus updateComponents/updateDataModel; the root component id is usually 'root'. Follow the selected catalog's component, binding and action schemas.",
       "Check interactive in discovery and present/update results. If false, ask in plain text and wait for an explicit answer instead of waiting for a UI action. Follow any interaction instructions supplied by the host.",
       "Bind an explicit submit action wherever an answer is meant to be submitted, using the selected catalog's action properties. Direct and nested tool calls have the same protocol semantics; presentation is owned by the host.",
@@ -191,7 +196,7 @@ export function registerA2uiTools(
     name: "list_a2ui_catalogs",
     label: "List A2UI Catalogs",
     description:
-      "List the active backend's A2UI catalogs, component schemas, composition instructions and interaction availability.",
+      "List the active backend's A2UI catalogs, composition instructions and interaction availability, with either full component/function JSON Schemas or a compact name-and-prop index.",
     parameters: catalogParameters,
     ...presentation(presentations.list_a2ui_catalogs),
     async execute(toolCallId, params, signal) {

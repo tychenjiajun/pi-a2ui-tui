@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATALOG_INSTRUCTIONS, COMPONENT_NAMES, TUI_CATALOG_ID, catalogDefinition } from "../src/catalog.js";
+import { CATALOG_INSTRUCTIONS, COMPONENT_NAMES, TUI_CATALOG_ID, defaultRegistry } from "../src/catalog.js";
 import { presentMessages, updateMessages } from "../src/snapshot.js";
 import { A2uiInputError } from "../src/protocol.js";
 
@@ -36,12 +36,27 @@ test("catalog exposes only pi-tui backed components", () => {
 });
 
 test("catalog document carries schemas and instructions", () => {
-  const full = catalogDefinition(true) as { catalogId?: string; components?: Record<string, unknown>; $defs?: unknown };
+  const definition = (includeSchemas: boolean) =>
+    defaultRegistry.definitions(includeSchemas).find((entry) => entry.catalogId === TUI_CATALOG_ID) as {
+      catalogId?: string;
+      components?: Record<string, any>;
+      $defs?: unknown;
+    };
+  const full = definition(true);
   assert.equal(full.catalogId, TUI_CATALOG_ID);
   assert.deepEqual(Object.keys(full.components ?? {}), [...COMPONENT_NAMES]);
   assert.ok(full.$defs, "full definition includes $defs");
-  const lean = catalogDefinition(false) as { $defs?: unknown };
+  assert.ok(full.components!.Text!.properties.text, "full definition includes prop schemas");
+
+  const lean = definition(false) as { $defs?: unknown; components?: Record<string, { props?: string[] }> };
   assert.equal(lean.$defs, undefined);
+  assert.deepEqual(Object.keys(lean.components ?? {}), [...COMPONENT_NAMES]);
+  assert.ok(lean.components!.Text!.props?.includes("text"), "the index lists component props");
+  assert.equal(JSON.stringify(lean).includes("$ref"), false, "the index has no unresolved references");
+  assert.ok(
+    JSON.stringify(lean).length * 2 < JSON.stringify(full).length,
+    "the index is less than half the schema document",
+  );
   assert.match(CATALOG_INSTRUCTIONS, /no browser/);
 });
 

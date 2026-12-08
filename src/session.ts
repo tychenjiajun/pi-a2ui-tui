@@ -60,6 +60,7 @@ export class Session {
   private readonly errors = new Map<string, string>();
   private readonly order: string[] = [];
   private readonly persisted = new Map<string, string>();
+  private guidanceVisible = true;
   private readonly themeProxy: Theme = new Proxy({} as Theme, {
     get: (_target, property) => {
       const theme = this.theme ?? IDENTITY_THEME;
@@ -90,6 +91,18 @@ export class Session {
 
   get isTui(): boolean {
     return !!this.tui;
+  }
+
+  /** Whether cards show the shortcut and help lines around a surface. */
+  get guidance(): boolean {
+    return this.guidanceVisible;
+  }
+
+  setGuidance(visible: boolean): void {
+    if (this.guidanceVisible === visible) return;
+    this.guidanceVisible = visible;
+    for (const card of this.cards.values()) card.changed();
+    this.requestRender();
   }
 
   /** Capture the TUI and theme without rendering anything above the editor. */
@@ -141,6 +154,7 @@ export class Session {
         blur: (target) => this.blur(target),
         requestRender: () => this.requestRender(),
         mouse: this.tui?.mode === "fullscreen",
+        guidance: () => this.guidanceVisible,
       },
       () => this.surfaces.get(record.surfaceId),
       () => this.titles.get(record.surfaceId) ?? record.title,
@@ -191,6 +205,9 @@ export class Session {
       });
     const cardId = randomUUID();
     const title = terminalText(params.title).slice(0, 120);
+    // A surface id can be reused after deleteSurface; the tombstone of the
+    // previous surface must not leak onto the new one.
+    this.errors.delete(surfaceId);
     const surface = this.createSurface(surfaceId, cardId, title, messages);
     this.surfaces.set(surfaceId, surface);
     this.titles.set(surfaceId, title);
@@ -236,6 +253,7 @@ export class Session {
       return { deleted: true, warnings: [], errors: [], ...this.interaction };
     }
     const warnings = surface.unsupportedComponents;
+    this.errors.delete(surfaceId);
     this.persist({ surfaceId, cardId: surface.cardId, title: surface.title, state: surface.snapshot() });
     return {
       deleted: false,

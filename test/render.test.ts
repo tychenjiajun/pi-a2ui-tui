@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getCapabilities, setCapabilities } from "@earendil-works/pi-tui";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import { createSurface, findLine } from "./helpers.js";
 
 test("renders text, stacks, boxes and markdown", () => {
@@ -77,12 +79,81 @@ test("images fall back to alt text without terminal graphics", () => {
   fixture.dispose();
 });
 
+test("markdown lines are re-rendered when only markdown theme tokens change", () => {
+  let heading = "\u001b[31m";
+  const theme = {
+    fg: (token: string, text: string) => (token === "mdHeading" ? `${heading}${text}\u001b[0m` : text),
+    bg: (_token: string, text: string) => text,
+    bold: (text: string) => text,
+    italic: (text: string) => text,
+    underline: (text: string) => text,
+    strikethrough: (text: string) => text,
+  } as unknown as Theme;
+  const fixture = createSurface([{ id: "root", component: "Markdown", markdown: "# Heading" }], {}, { theme });
+  // oxlint-disable-next-line eslint/no-control-regex -- the rendered color code is the assertion
+  assert.match(fixture.render(40).join("\n"), /\u001b\[31mHeading/);
+  heading = "\u001b[35m";
+  const rendered = fixture.render(40).join("\n");
+  // oxlint-disable-next-line eslint/no-control-regex -- the rendered color code is the assertion
+  assert.match(rendered, /\u001b\[35mHeading/, "the cache key covers the tokens markdown renders with");
+  assert.equal(rendered.includes("\u001b[31m"), false, "the stale color is gone");
+  fixture.dispose();
+});
+
+test("images render once the terminal reports an image protocol", (t) => {
+  const original = getCapabilities();
+  t.after(() => setCapabilities(original));
+  const src = `data:image/png;base64,${Buffer.alloc(8, 1).toString("base64")}`;
+  setCapabilities({ ...original, images: null });
+  const fixture = createSurface([
+    { id: "root", component: "VStack", children: ["img"] },
+    { id: "img", component: "Image", src, alt: "dot" },
+  ]);
+  assert.match(fixture.render(40).join("\n"), /\[image: dot\]/);
+  setCapabilities({ ...original, images: "kitty" });
+  const rendered = fixture.render(40).join("\n");
+  assert.doesNotMatch(rendered, /\[image: dot\]/, "the placeholder is not cached across capability changes");
+  assert.ok(rendered.includes("\u001b_"), "the image is encoded for the reported protocol");
+  fixture.dispose();
+});
+
 test("surface text cannot inject terminal control sequences", () => {
   const fixture = createSurface([{ id: "root", component: "Text", text: "safe\u001b[31mred\u001b[0m\u202e reversed" }]);
   const rendered = fixture.render(40).join("\n");
   assert.equal(rendered.includes("\u001b"), false);
   assert.equal(rendered.includes("\u202e"), false);
   assert.match(rendered, /safe/);
+  fixture.dispose();
+});
+
+test("surface text cannot carry C0 or C1 control characters", () => {
+  const fixture = createSurface([
+    { id: "root", component: "Text", text: "safe\rEVIL\tBELL\u0007HIDE\u009bX\u0000END" },
+  ]);
+  const rendered = fixture.render(40).join("\n");
+  // oxlint-disable-next-line eslint/no-control-regex -- control characters are the target
+  assert.doesNotMatch(rendered, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+  assert.match(rendered, /BELLHIDEXEND/);
+  fixture.dispose();
+});
+
+test("row layout does not render a full-width child twice", () => {
+  const fixture = createSurface([
+    { id: "root", component: "HStack", children: ["only"] },
+    { id: "only", component: "Text", text: "Solo" },
+  ]);
+  fixture.render(40);
+  const widgets = [...((fixture.surface.renderer as unknown as { cache: Map<string, any> }).cache ?? new Map())];
+  const target = widgets.find(([, widget]) => widget.node.componentId === "only")?.[1];
+  assert.ok(target, "the child widget is cached after a render");
+  let calls = 0;
+  const render = target.render.bind(target);
+  target.render = (width: number) => {
+    calls++;
+    return render(width);
+  };
+  assert.match(fixture.render(40).join("\n"), /Solo/);
+  assert.equal(calls, 1, "the measured lines are reused when the column keeps the full width");
   fixture.dispose();
 });
 

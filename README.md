@@ -38,7 +38,7 @@ For complex tool parameters, prefer codemode when available: parse a matching ex
 
 ## The catalog
 
-By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider catalogs are listed alongside it. The built-in catalog contains:
+By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider catalogs are listed alongside it. Without `includeSchemas` a catalog is a compact index of component and function names with their props, which keeps discovery cheap; pass `includeSchemas: true` for the full JSON Schemas. The built-in catalog contains:
 
 | Component           | pi-tui              | Notes                                                                                                       |
 | ------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -73,7 +73,7 @@ The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/pack
 - **Data binding** — JSON Pointers, relative paths in collection scopes, `@index`, `${…}` interpolation (`formatString`), protocol type conversion, two-way input writes that create missing paths, and upsert/`null`-delete `updateDataModel` semantics.
 - **Renderer logic** — `@checks` with `ValidationResult`/`DynamicBoolean` coercion; local function actions; `allowedCallers` and `requiresUserActivation` boundaries. A function the catalog does not implement is routed to the agent as `callAgentFunction`, and its `agentFunctionResponse` settles the binding.
 - **Renderer-to-agent messages** — `action` (resolved `userMessage` and `context`, ISO 8601 timestamp), `callAgentFunction`, a `rendererFunctionResponse` for every `callRendererFunction`, and `error`.
-- **Capabilities and sync** — `a2uiRendererCapabilities` comes from `getRendererCapabilities` over the live catalog, and `a2uiRendererDataModel` from `getRendererDataModel`, so the advertised catalog ids cannot drift from the rendered catalog; full definitions are served by `list_a2ui_catalogs`.
+- **Capabilities and sync** — `a2uiRendererCapabilities` comes from `getRendererCapabilities` over the live catalog, and `a2uiRendererDataModel` from `getRendererDataModel`, so the advertised catalog ids cannot drift from the rendered catalog; catalog documents are served by `list_a2ui_catalogs`.
 - **Metadata** — surface and component `metadata.extensions`, UAX #31 validation, and the SDK accessor pattern (`metadata`, `setExtension`, `removeExtension`, `onMetadataChanged`). Unknown extension keys are accepted and ignored.
 - **Errors** — protocol codes with JSON Pointer paths: `VALIDATION_FAILED`, `UNALLOWED_PARENT`/`UNALLOWED_CHILD`, `INTEGRITY_ERROR`, `CATALOG_NOT_FOUND`, `EXPRESSION_ERROR`, `EXECUTION_ERROR`, `INVALID_FUNCTION_CALL`. Tool results use the standard error shape (`code`, `surfaceId`, `path`, `message`), and renderer evaluation failures appear in the tool result's `errors` plus the card.
 - **Accessibility** — `@accessibility.hidden` removes a subtree and its focus stops, `label`/`description` are exposed to the host, `live: polite|assertive` announces changed text, and labels are inferred from visible content when none are declared.
@@ -90,6 +90,7 @@ Everything happens in one inline card per surface. A muted, wrapping footer expl
 - `Esc` returns the keyboard to the prompt without destroying the surface.
 - `Ctrl+Q` folds the card and returns focus to the prompt; `Ctrl+Alt+A` opens and focuses the newest surface again.
 - `PgUp` / `PgDn` page a surface taller than 40 rows.
+- `/a2ui-guidance` (optionally `on` or `off`) is the one command that shows or hides that footer and the fold hint; the header, body and page position stay visible.
 
 Value edits write straight into the A2UI data model. `@checks` (`required`, `regex`, `length`, `numeric`, `email`) re-evaluate on every edit and the first failure renders under its field. An `action` — an event or a local function call — starts an agent turn; the surface survives it.
 
@@ -112,7 +113,7 @@ In `print`, `json` and `rpc` modes there is no card, so `present_a2ui` renders t
 
 ## Remote and untrusted content
 
-`Image` accepts `data:` URIs and absolute local paths only; remote URLs are **not** fetched and render as `[image: alt]`. `openUrl` never opens anything: the URL is surfaced as a notification. All strings are terminal-sanitized (ANSI and bidi controls removed) before rendering.
+`Image` accepts `data:` URIs and absolute local image paths up to 5 MB only; remote URLs and larger files are **not** read and render as `[image: alt]`. `openUrl` never opens anything: the URL is surfaced as a notification. All strings are terminal-sanitized (ANSI, bidi and other control characters removed) before rendering.
 
 ## Manual smoke test
 

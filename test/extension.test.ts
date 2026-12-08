@@ -24,9 +24,15 @@ interface RegisteredTool {
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
+interface RegisteredCommand {
+  description?: string;
+  handler(args: string, ctx: { ui: { notify(message: string, level?: string): void } }): Promise<void>;
+}
+
 function load(options: { conflicts?: boolean } = {}): {
   tools: Map<string, RegisteredTool>;
   shortcuts: string[];
+  commands: Map<string, RegisteredCommand>;
   entries: unknown[];
   handlers: Map<string, Handler>;
   activeTools: string[][];
@@ -34,6 +40,7 @@ function load(options: { conflicts?: boolean } = {}): {
 } {
   const tools = new Map<string, RegisteredTool>();
   const shortcuts: string[] = [];
+  const commands = new Map<string, RegisteredCommand>();
   const entries: unknown[] = [];
   const handlers = new Map<string, Handler>();
   const activeTools: string[][] = [];
@@ -41,6 +48,7 @@ function load(options: { conflicts?: boolean } = {}): {
   const pi = {
     registerTool: (definition: RegisteredTool) => tools.set(definition.name, definition),
     registerShortcut: (shortcut: string) => shortcuts.push(shortcut),
+    registerCommand: (name: string, definition: RegisteredCommand) => commands.set(name, definition),
     registerEntryRenderer: () => {},
     registerMessageRenderer: () => {},
     on: (event: string, handler: Handler) => handlers.set(event, handler),
@@ -60,6 +68,7 @@ function load(options: { conflicts?: boolean } = {}): {
   return {
     tools,
     shortcuts,
+    commands,
     entries,
     handlers,
     activeTools,
@@ -284,6 +293,41 @@ test("call_a2ui_renderer evaluates catalog functions headlessly", async () => {
   const body = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
   assert.equal(body.version, "1.0");
   assert.ok(body.rendererFunctionResponse);
+});
+
+test("a single slash command toggles the interaction hints around a surface", async () => {
+  const { tools, commands } = load();
+  const command = commands.get("a2ui-guidance");
+  assert.deepEqual([...commands.keys()], ["a2ui-guidance"], "this is the extension's only slash command");
+  assert.ok(command?.description);
+
+  const presented = await tools.get("present_a2ui")!.execute("call-1", {
+    title: "Order",
+    messages: [
+      {
+        version: "1.0",
+        createSurface: { surfaceId: "order", components: [{ id: "root", component: "Text", text: "Hello" }] },
+      },
+    ],
+  });
+  const card = tools.get("present_a2ui")!.renderResult!(presented, {}, theme as never) as {
+    render(width: number): string[];
+  };
+  assert.match(card.render(60).join("\n"), /Ctrl\+Q fold/, "hints are shown by default");
+
+  const notices: string[] = [];
+  const ctx = { ui: { notify: (message: string) => notices.push(message) } };
+  await command!.handler("", ctx);
+  assert.match(notices.at(-1)!, /hidden/);
+  const hidden = card.render(60).join("\n");
+  assert.doesNotMatch(hidden, /Ctrl\+Q fold/);
+  assert.doesNotMatch(hidden, /Esc chat/);
+  assert.match(hidden, /Hello/, "the surface body is unaffected");
+
+  await command!.handler("on", ctx);
+  assert.match(card.render(60).join("\n"), /Ctrl\+Q fold/);
+  await command!.handler("bogus", ctx);
+  assert.match(notices.at(-1)!, /Usage: \/a2ui-guidance \[on\|off\]/);
 });
 
 test("tool errors carry the protocol code and JSON pointer", async () => {

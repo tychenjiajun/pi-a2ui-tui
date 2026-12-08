@@ -13,20 +13,35 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | { [key:
 /** A tool call never blocks: the surface is drawn and the agent continues. */
 export type ToolResult = { status: "displayed" | "applied" } | { status: "error"; message: string; code?: string };
 
+// oxlint-disable-next-line eslint/no-control-regex -- APC cursor markers are the target
+const APC_MARKER = /\u001b_[^\u0007]*\u0007/g;
+const BIDI_OVERRIDE = /[\u202a-\u202e\u2066-\u2069]/g;
+// oxlint-disable-next-line eslint/no-control-regex -- control characters are the target
+const CONTROL_SINGLE_LINE = /[\x00-\x1f\x7f-\x9f]/g;
+// oxlint-disable-next-line eslint/no-control-regex -- every control character except newline is the target
+const CONTROL_MULTI_LINE = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
+
+/**
+ * One sanitizer for untrusted surface text: ANSI/APC sequences, bidi overrides
+ * and control characters never reach the terminal. Multi-line mode keeps `\n`,
+ * normalises other line breaks and expands tabs so column widths stay predictable.
+ */
+export function sanitizeText(value: string, keepLineBreaks = false): string {
+  const stripped = stripVTControlCharacters(value)
+    .replace(APC_MARKER, "")
+    .replace(BIDI_OVERRIDE, keepLineBreaks ? "" : " ");
+  if (!keepLineBreaks) return stripped.replace(CONTROL_SINGLE_LINE, " ");
+  return stripped.replace(/\r\n?/g, "\n").replace(/\t/g, " ").replace(CONTROL_MULTI_LINE, "");
+}
+
+/** Single-line terminal text: controls and bidi overrides become spaces. */
 export function terminalText(value: string): string {
-  // oxlint-disable-next-line eslint/no-control-regex -- sanitizing terminal output, so control characters are the target
-  return stripVTControlCharacters(value).replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, " ");
+  return sanitizeText(value);
 }
 
 /** Multi-line text safe for a tool result: strips ANSI, APC markers and controls. */
 export function plainBlock(value: string): string {
-  return (
-    stripVTControlCharacters(value)
-      // oxlint-disable-next-line eslint/no-control-regex -- APC cursor markers are the target
-      .replace(/\u001b_[^\u0007]*\u0007/g, "")
-      // oxlint-disable-next-line eslint/no-control-regex -- remaining control characters are the target
-      .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "")
-  );
+  return sanitizeText(value, true);
 }
 
 export function errorMessage(error: unknown): string {

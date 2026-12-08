@@ -327,6 +327,7 @@ test("factory discovers provider catalogs and reports the actual interaction env
   const pi = {
     registerTool: (tool: any) => tools.set(tool.name, tool),
     registerShortcut() {},
+    registerCommand() {},
     registerEntryRenderer() {},
     registerMessageRenderer() {},
     on: (name: string, handler: unknown) => handlers.set(name, handler),

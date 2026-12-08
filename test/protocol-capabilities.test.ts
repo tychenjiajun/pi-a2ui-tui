@@ -51,6 +51,7 @@ test("before_agent_start sends the SDK capabilities and the synced data model as
     sendMessage: () => {},
     registerTool: (tool: { name: string }) => tools.set(tool.name, tool as never),
     registerShortcut: () => {},
+    registerCommand: () => {},
     registerEntryRenderer: () => {},
     registerMessageRenderer: () => {},
     on: (event: string, callback: (event: unknown, ctx: unknown) => unknown) => handlers.set(event, callback),

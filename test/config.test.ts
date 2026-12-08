@@ -193,6 +193,7 @@ test("the Pi lifecycle loads trusted project config before restore and fails clo
     registerTool: (tool: any) => tools.set(tool.name, tool),
     on: (name: string, handler: unknown) => handlers.set(name, handler),
     registerShortcut() {},
+    registerCommand() {},
     registerMessageRenderer() {},
     registerEntryRenderer() {},
     appendEntry() {},

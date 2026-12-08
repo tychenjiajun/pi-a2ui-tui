@@ -19,6 +19,8 @@ export {
   bindingValue,
   childNodes,
   clean,
+  imageSource,
+  MAX_IMAGE_BYTES,
   writable,
   type TuiComponentApi,
   type WidgetDefinition,

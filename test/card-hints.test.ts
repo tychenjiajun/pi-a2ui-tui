@@ -5,7 +5,12 @@ import { InlineSurfaceCard } from "../src/card.js";
 import { plainBlock, type JsonValue } from "../src/protocol.js";
 import { createSurface, plainTheme } from "./helpers.js";
 
-function makeCard(components: Array<Record<string, unknown>>, model: Record<string, JsonValue> = {}, mouse = false) {
+function makeCard(
+  components: Array<Record<string, unknown>>,
+  model: Record<string, JsonValue> = {},
+  mouse = false,
+  guidance = true,
+) {
   const fixture = createSurface(components, model);
   const events: string[] = [];
   const card = new InlineSurfaceCard(
@@ -22,6 +27,7 @@ function makeCard(components: Array<Record<string, unknown>>, model: Record<stri
       },
       requestRender: () => {},
       mouse,
+      guidance: () => guidance,
     },
     () => fixture.surface,
     () => "Controls",
@@ -140,6 +146,36 @@ test("fullscreen help advertises mouse focus", (t) => {
   const f = makeCard([{ id: "root", component: "Input", value: { "@path": "/name" } }], {}, true);
   t.after(() => f.fixture.dispose());
   assert.match(f.text(), /click body to focus/);
+});
+
+test("hidden guidance keeps the surface but drops the shortcut lines", (t) => {
+  const f = makeCard(controls, {}, false, false);
+  t.after(() => f.fixture.dispose());
+  const open = f.text();
+  assert.match(open, /First/, "the body still renders");
+  assert.doesNotMatch(open, /Ctrl\+Q fold/);
+  assert.doesNotMatch(open, /Esc chat/);
+  assert.doesNotMatch(open, /focus newest/);
+  f.card.handleInput("\u0011");
+  const folded = f.text();
+  assert.match(folded, /Controls/, "the fold control stays available");
+  assert.doesNotMatch(folded, /click to open/);
+  assert.doesNotMatch(folded, /open newest/);
+});
+
+test("hidden guidance keeps the page position without the key hint", (t) => {
+  const rows = Array.from({ length: 45 }, (_, index) => `row${index}`);
+  const f = makeCard(
+    [{ id: "root", component: "VStack", children: rows }, ...rows.map((id) => ({ id, component: "Text", text: id }))],
+    {},
+    false,
+    false,
+  );
+  t.after(() => f.fixture.dispose());
+  const lines = f.text();
+  assert.match(lines, /rows 1–40 of 45/);
+  assert.doesNotMatch(lines, /PgUp\/PgDn/);
+  assert.doesNotMatch(lines, /Ctrl\+Q fold/);
 });
 
 test("clicking help cannot focus or activate the last action in the surface", async (t) => {

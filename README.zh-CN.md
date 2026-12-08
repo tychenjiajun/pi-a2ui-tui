@@ -37,7 +37,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 
 ## 目录
 
-默认提供 `urn:pi:a2ui:tui:v1`；`list_a2ui_catalogs` 同时列出用户或插件注册的目录。内置目录包含：
+默认提供 `urn:pi:a2ui:tui:v1`；`list_a2ui_catalogs` 同时列出用户或插件注册的目录。不传 `includeSchemas` 时目录只包含组件与函数名称及其属性索引，便于廉价发现；需要完整 JSON Schema 时传 `includeSchemas: true`。内置目录包含：
 
 | 组件                | pi-tui              | 说明                                                                  |
 | ------------------- | ------------------- | --------------------------------------------------------------------- |
@@ -72,7 +72,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 - **数据绑定**：JSON Pointer、集合作用域内的相对路径、`@index`、`${…}` 插值（`formatString`）、协议类型转换、输入双向写回（自动创建路径），以及 `updateDataModel` 的 upsert 与 `null` 删除语义。
 - **渲染器逻辑**：`@checks` 与 `ValidationResult`/`DynamicBoolean` 强制转换；本地函数 action；`allowedCallers` 与 `requiresUserActivation` 边界。目录未实现的函数会以 `callAgentFunction` 路由给 agent，`agentFunctionResponse` 回填绑定。
 - **渲染器→agent 消息**：`action`（解析后的 `userMessage`、`context` 与 ISO 8601 时间戳）、`callAgentFunction`、每个 `callRendererFunction` 对应的 `rendererFunctionResponse`，以及 `error`。
-- **能力与同步**：`a2uiRendererCapabilities` 由 `getRendererCapabilities` 基于实时目录生成，`a2uiRendererDataModel` 由 `getRendererDataModel` 生成，能力声明的目录 id 不会与实现漂移；完整目录定义由 `list_a2ui_catalogs` 提供。
+- **能力与同步**：`a2uiRendererCapabilities` 由 `getRendererCapabilities` 基于实时目录生成，`a2uiRendererDataModel` 由 `getRendererDataModel` 生成，能力声明的目录 id 不会与实现漂移；目录文档由 `list_a2ui_catalogs` 提供。
 - **元数据**：surface 与组件的 `metadata.extensions`、UAX #31 校验，以及 SDK accessor 模式（`metadata`、`setExtension`、`removeExtension`、`onMetadataChanged`）。未识别的扩展键会被接受并忽略。
 - **错误**：带 JSON Pointer 的协议错误码：`VALIDATION_FAILED`、`UNALLOWED_PARENT`/`UNALLOWED_CHILD`、`INTEGRITY_ERROR`、`CATALOG_NOT_FOUND`、`EXPRESSION_ERROR`、`EXECUTION_ERROR`、`INVALID_FUNCTION_CALL`。工具结果采用标准错误字段（`code`、`surfaceId`、`path`、`message`），渲染期求值失败出现在工具结果的 `errors` 和卡片中。
 - **无障碍**：`@accessibility.hidden` 会移除子树及其焦点停靠点；`label`/`description` 暴露给宿主；`live: polite|assertive` 会播报文本变化；未声明时从可见内容推断标签。
@@ -88,6 +88,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 - `Enter` 激活焦点 action 行或触发 Input 显式声明的 `submit`；未声明 `submit` 的 Input 按 Enter 不会提交，也不存在隐式的整张 surface 提交。`Esc` 把键盘还给编辑器且不销毁 surface。
 - `Ctrl+Q` 折叠卡片并归还焦点；`Ctrl+Alt+A` 再次展开并聚焦最新 surface。
 - 超过 40 行时用 `PgUp`/`PgDn` 翻页。
+- `/a2ui-guidance`（可带 `on` 或 `off`）是控制是否显示该提示区与折叠提示的唯一命令；卡片标题、正文和页码位置始终保留。
 
 编辑直接写入 A2UI 数据模型；`@checks`（`required`、`regex`、`length`、`numeric`、`email`）实时求值，首条失败信息显示在字段下方。`action` 会发起一轮 agent 回合，surface 依旧存活。
 
@@ -126,7 +127,7 @@ examples/coffee-order.json，把整个对象传给 tools.present_a2ui。
 
 ## 远程与不可信内容
 
-`Image` 只接受 `data:` URI 和本地绝对路径，不抓取远程 URL（显示为 `[image: alt]`）。`openUrl` 不打开任何东西，只把 URL 作为通知显示。所有文本渲染前都会清除 ANSI 与双向控制字符。surface 是纯 JSON，不执行任何脚本。
+`Image` 只接受 `data:` URI 和不超过 5 MB 的本地绝对路径图片，不抓取远程 URL、也不读取更大的文件（显示为 `[image: alt]`）。`openUrl` 不打开任何东西，只把 URL 作为通知显示。所有文本渲染前都会清除 ANSI、双向及其他控制字符。surface 是纯 JSON，不执行任何脚本。
 
 ## 开发
 

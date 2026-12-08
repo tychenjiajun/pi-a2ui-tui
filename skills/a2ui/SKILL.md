@@ -15,7 +15,7 @@ Do not ask for facts you can discover yourself, or request a decision the user h
 
 ## Discover the renderer
 
-Find the A2UI tools through the host's tool discovery if they are not directly exposed, then call `list_a2ui_catalogs`. Choose an advertised catalog and use its schemas for components, bindings and actions. Do not assume a universal component set or action-property name. The protocol and tool operations are portable; the component catalog determines how to express the interaction.
+Find the A2UI tools through the host's tool discovery if they are not directly exposed, then call `list_a2ui_catalogs`. Ask for `includeSchemas: true` to get component, binding and action schemas; without it the listing is only a name-and-prop index. Choose an advertised catalog and use its schemas rather than an assumed component set or action-property name; the protocol and tool operations are portable, but the component catalog determines how to express the interaction.
 
 If A2UI is unavailable or cannot render the question, use another available question mechanism or ask in plain text and wait. Never invent an unavailable `ask_user` call, then treat its failure as permission to choose an answer yourself.
 

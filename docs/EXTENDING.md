@@ -71,7 +71,7 @@ Rules:
 - Files must be JSON, no larger than 64 KiB each, and referenced relative to the configuration's `a2ui` directory. Absolute paths, escapes, symlink escapes, remote schema references, and executable module entries are rejected. Nothing is fetched from a catalog URL.
 - Invalid configuration fails closed: tools report a configuration error rather than silently substituting another catalog. Fix the file and start/reload the session.
 
-`list_a2ui_catalogs` returns every installed catalog, the configured default, and current interaction availability. `createSurface.catalogId` may name any advertised catalog; omitting it selects the configured default. Components can select another registered catalog with `@catalogId`.
+`list_a2ui_catalogs` returns every installed catalog, the configured default, and current interaction availability. Without `includeSchemas` each catalog is a compact index of component and function names with their props; `includeSchemas: true` returns the full JSON Schemas. `createSurface.catalogId` may name any advertised catalog; omitting it selects the configured default. Components can select another registered catalog with `@catalogId`.
 
 ## Trusted custom widgets
 
@@ -128,6 +128,7 @@ Lifecycle and safety:
 
 - A widget instance is retained by the SDK's `instanceId`, not merely the source component ID. `update` receives current resolved props before rendering.
 - A2UI bindings are not always plain literals. Use exported `asString`, `bindingValue`, and `writable` helpers. `asString` sanitizes terminal text; do not render untrusted values as raw ANSI.
+- Decode untrusted images with exported `imageSource(source)`: it accepts a `data:` URI or an absolute local image file within the `MAX_IMAGE_BYTES` (5 MB) budget and returns `undefined` for anything else, including unreadable paths, so a custom image widget cannot throw on the render path.
 - Dispatch user actions through `context.host.onAction(node, action)` so the runtime limiter and outbound protocol remain in effect. Write edits through the binding setter, then invalidate the host.
 - Layout widgets construct children with `context.build(child)` and maintain child `top` positions for focus/mouse handling. Use the public `childNodes` helper for resolved slots.
 - Return lines that fit the supplied terminal width. Preserve Pi's cursor-marker/focus contract when wrapping editable controls.
@@ -162,12 +163,12 @@ export default function (pi: ExtensionAPI) {
 
 `A2uiBackend` is independent of SDK catalogs and widget frameworks. Implement these operations:
 
-| Method         | Request                   | Result                                                                                            |
-| -------------- | ------------------------- | ------------------------------------------------------------------------------------------------- |
-| `present`      | `{ title, messages }`     | Surface ID/title, renderer ID, interaction availability, optional diagnostics/text                |
-| `update`       | `{ surfaceId, messages }` | Deletion status, renderer ID, interaction availability, optional diagnostics/text                 |
-| `listCatalogs` | `{ includeSchemas }`      | Catalog documents, default ID, composition instructions, renderer ID and interaction availability |
-| `callRenderer` | `{ message }`             | A2UI renderer-function response envelope                                                          |
+| Method         | Request                   | Result                                                                                                                         |
+| -------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `present`      | `{ title, messages }`     | Surface ID/title, renderer ID, interaction availability, optional diagnostics/text                                             |
+| `update`       | `{ surfaceId, messages }` | Deletion status, renderer ID, interaction availability, optional diagnostics/text                                              |
+| `listCatalogs` | `{ includeSchemas }`      | Catalog documents or compact name/prop indexes, default ID, composition instructions, renderer ID and interaction availability |
+| `callRenderer` | `{ message }`             | A2UI renderer-function response envelope                                                                                       |
 
 Every method receives a second `{ toolCallId, signal? }` argument and may return synchronously or asynchronously. An already-aborted call is rejected before reaching the backend. In-flight cancellation is forwarded through the signal; the backend must actually cancel its transport/work and clean up any accepted remote resources. The shared layer cannot undo remote side effects.
 
