@@ -1,0 +1,8 @@
+name: implementation
+initial: new
+statuses:
+  - id: new
+  - id: working
+    active: true
+  - id: done
+    terminal: true

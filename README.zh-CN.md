@@ -2,7 +2,7 @@
 
 [A2UI](https://a2ui.org/) v1.0 的中文说明见下。English: [README.md](README.md)。
 
-在 Pi 终端里用 pi-tui 内置组件渲染 A2UI surface：**没有浏览器、没有 Chromium、没有 Web Component、没有代理自定义组件**。agent 画完就继续说话；surface 跨回合存活，用户的一次点击或按键会作为普通的 follow-up 消息回到 agent。
+在 Pi 终端里用 pi-tui 内置组件或可信插件组件渲染 A2UI surface：**没有浏览器、没有 Chromium，也不执行 Agent 提供的代码**。用户可以扩展目录与控件；surface 仍是纯 JSON，跨回合存活，用户操作通过 follow-up 消息回到 agent。另提供与渲染器无关的运行时，便于其它宿主集成。
 
 ## 安装
 
@@ -37,7 +37,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 
 ## 目录
 
-`list_a2ui_catalogs` 返回 `urn:pi:a2ui:tui:v1`。目录里只有 pi-tui 真正具备的组件：
+默认提供 `urn:pi:a2ui:tui:v1`；`list_a2ui_catalogs` 同时列出用户或插件注册的目录。内置目录包含：
 
 | 组件                | pi-tui              | 说明                                                                  |
 | ------------------- | ------------------- | --------------------------------------------------------------------- |
@@ -52,9 +52,17 @@ pi -e ./index.ts --skill ./skills/a2ui
 | `Loader`            | `Loader`            | 动画提示（非 TUI 时为静态文本）                                       |
 | `Image`             | `Image`             | 仅 `data:` URI 或本地绝对路径；需 Kitty/iTerm2                        |
 
-刻意不支持：`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`。终端没有这些原语，硬凑就是假 UI。未知组件会显示 `⚠ unsupported component: X`，并出现在工具结果的 `warnings` 中，不会使 surface 崩溃。
+内置目录刻意不支持：`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`。终端没有这些原语，硬凑就是假 UI。未知组件会显示 `⚠ unsupported component: X`，并出现在工具结果的 `warnings` 中，不会使 surface 崩溃。
 
-这是“A2UI 协议 + Pi 终端目录”的客户端，**不是** A2UI Basic Catalog 的实现。`createSurface.catalogId` 指向其它目录时会被拒绝并给出可操作的错误。
+这是“A2UI 协议 + Pi 终端目录”的客户端，**不是** A2UI Basic Catalog 的实现。`createSurface.catalogId` 可选择任意已注册目录；未注册目录会被拒绝。
+
+## 自定义目录与组件
+
+- **JSON 定义**：通过 `~/.pi/agent/a2ui/config.json` 或可信项目的 `.pi/a2ui/config.json` 加载目录 schema，并映射到已安装的控件实现。项目配置优先，覆盖已有目录须显式声明。
+- **新控件实现**：在普通可信 Pi 扩展中，使用 `pi-a2ui-tui/api` 的 `defineTuiCatalog` 和 `createA2uiExtension`。加载该 provider 时不要再同时加载默认扩展，四个 A2UI 工具只保留一个所有者。
+- **其它宿主**：`pi-a2ui-tui/tools` 的 `registerA2uiTools(pi, backend)` 可将同样四个工具连接到任意 `A2uiBackend`，不加载终端控件；`pi-a2ui-tui/core` 提供可选的渲染无关 Node 运行时。浏览器或桌面宿主仍需自己的 adapter 与通信桥接。
+
+详见[扩展指南](docs/EXTENDING.md)、[JSON 配置示例](examples/custom-catalog-config/config.json)、[可运行 Gauge 插件](examples/custom-catalog.ts)和[独立 headless 后端](examples/headless-backend.ts)。
 
 ## 协议一致性（v1.0）
 
@@ -69,7 +77,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 - **错误**：带 JSON Pointer 的协议错误码：`VALIDATION_FAILED`、`UNALLOWED_PARENT`/`UNALLOWED_CHILD`、`INTEGRITY_ERROR`、`CATALOG_NOT_FOUND`、`EXPRESSION_ERROR`、`EXECUTION_ERROR`、`INVALID_FUNCTION_CALL`。工具结果采用标准错误字段（`code`、`surfaceId`、`path`、`message`），渲染期求值失败出现在工具结果的 `errors` 和卡片中。
 - **无障碍**：`@accessibility.hidden` 会移除子树及其焦点停靠点；`label`/`description` 暴露给宿主；`live: polite|assertive` 会播报文本变化；未声明时从可见内容推断标签。
 
-唯一刻意保留的例外是**目录**：本渲染器实现 Pi 终端目录，而不是 A2UI Basic Catalog。
+目录兼容性以注册结果为准：不假定实现 A2UI Basic Catalog。
 
 ## 交互
 
@@ -114,7 +122,7 @@ examples/coffee-order.json，把整个对象传给 tools.present_a2ui。
 
 ## 非 TUI 模式
 
-`print`、`json`、`rpc` 模式没有卡片，`present_a2ui` 会把 surface 渲染成纯文本放进工具结果。没有焦点，因此 action 不会触发。
+`print`、`json`、`rpc` 模式没有卡片，surface 只渲染为纯文本。目录发现与创建/更新结果返回 `renderer: "text", interactive: false`，回合上下文通过 Pi 专有 `a2uiHost` 提供相同信息。这些模式没有 UI action 输入通道，提问应改用文本并等待明确回答。交互式浏览器/RPC 前端需要独立渲染器与 action 桥接，本包不会自动启动服务。
 
 ## 远程与不可信内容
 

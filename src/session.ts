@@ -14,6 +14,8 @@ import {
   type JsonValue,
 } from "./protocol.js";
 import { presentMessages, updateMessages } from "./snapshot.js";
+import { defaultRegistry } from "./catalog.js";
+import type { CatalogRegistry } from "./registry.js";
 
 /** Styling used when there is no TUI (print/json mode): plain text. */
 const IDENTITY_THEME = {
@@ -37,6 +39,8 @@ export interface PresentResult {
   title: string;
   warnings: string[];
   errors: SurfaceError[];
+  interactive: boolean;
+  renderer: "tui" | "text";
   /** Present in non-TUI modes: the surface rendered once as plain text. */
   text?: string;
 }
@@ -64,7 +68,25 @@ export class Session {
     },
   });
 
-  constructor(private readonly pi: ExtensionAPI) {}
+  constructor(
+    private readonly pi: ExtensionAPI,
+    private catalogs: CatalogRegistry = defaultRegistry,
+  ) {}
+
+  get registry(): CatalogRegistry {
+    return this.catalogs;
+  }
+
+  /** Change catalog selection only between live sessions, before restoration. */
+  configure(registry: CatalogRegistry): void {
+    if (this.surfaces.size)
+      throw new A2uiInputError("INTEGRITY_ERROR", "Dispose live surfaces before changing catalogs.");
+    this.catalogs = registry;
+  }
+
+  get interaction(): { renderer: "tui" | "text"; interactive: boolean } {
+    return { renderer: this.tui ? "tui" : "text", interactive: !!this.tui };
+  }
 
   get isTui(): boolean {
     return !!this.tui;
@@ -158,7 +180,7 @@ export class Session {
   }
 
   present(params: { title: string; messages: unknown }): PresentResult {
-    const messages = presentMessages(params.messages);
+    const messages = presentMessages(params.messages, this.catalogs);
     const first = messages[0];
     const create = isRecord(first) ? first.createSurface : undefined;
     const surfaceId = isRecord(create) && typeof create.surfaceId === "string" ? create.surfaceId : "";
@@ -181,6 +203,7 @@ export class Session {
       title,
       warnings: surface.unsupportedComponents,
       errors: surface.errors,
+      ...this.interaction,
       ...(this.tui ? {} : { text: plainBlock(surface.render(80).join("\n")) }),
     };
   }
@@ -192,6 +215,8 @@ export class Session {
     deleted: boolean;
     warnings: string[];
     errors: SurfaceError[];
+    interactive: boolean;
+    renderer: "tui" | "text";
     text?: string;
   } {
     const surface = this.surfaces.get(surfaceId);
@@ -208,7 +233,7 @@ export class Session {
       this.drop(surfaceId);
       this.errors.set(surfaceId, "Surface deleted by the agent.");
       this.pi.appendEntry("a2ui-surface-deleted", { surfaceId, cardId });
-      return { deleted: true, warnings: [], errors: [] };
+      return { deleted: true, warnings: [], errors: [], ...this.interaction };
     }
     const warnings = surface.unsupportedComponents;
     this.persist({ surfaceId, cardId: surface.cardId, title: surface.title, state: surface.snapshot() });
@@ -216,6 +241,7 @@ export class Session {
       deleted: false,
       warnings,
       errors: surface.errors,
+      ...this.interaction,
       ...(this.tui ? {} : { text: plainBlock(surface.render(80).join("\n")) }),
     };
   }
@@ -229,6 +255,7 @@ export class Session {
         cardId,
         title,
         messages,
+        registry: this.catalogs,
         host: () =>
           this.host((node, action) => {
             holder.surface?.dispatch(node as never, action);

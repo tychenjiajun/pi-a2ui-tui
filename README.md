@@ -1,6 +1,6 @@
 # pi-a2ui-tui
 
-Render [A2UI](https://a2ui.org/) v1.0 surfaces **inside the Pi terminal** using pi-tui built-in components. No browser, no Chromium, no Web Components, no agent-defined components: a surface is a bounded JSON document, and every component is a terminal primitive.
+Render [A2UI](https://a2ui.org/) v1.0 surfaces **inside the Pi terminal** using built-in or trusted custom pi-tui components. No browser, Chromium, or agent-supplied executable code: surfaces remain bounded JSON documents. Users can register their own catalogs and widgets; a renderer-neutral runtime is available for other hosts.
 
 The agent draws the surface and keeps talking. The surface stays live across turns, so declared user actions reach the agent as ordinary follow-up messages. Direct tool calls render in their tool-result row; calls from codemode mount the same interactive card through a durable UI-only session entry, without adding an LLM message or starting an extra turn.
 
@@ -38,7 +38,7 @@ For complex tool parameters, prefer codemode when available: parse a matching ex
 
 ## The catalog
 
-`list_a2ui_catalogs` returns the catalog `urn:pi:a2ui:tui:v1`. It contains only components that pi-tui actually implements:
+By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider catalogs are listed alongside it. The built-in catalog contains:
 
 | Component           | pi-tui              | Notes                                                                                                       |
 | ------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -53,9 +53,17 @@ For complex tool parameters, prefer codemode when available: parse a matching ex
 | `Loader`            | `Loader`            | animated `message` (static text outside the TUI)                                                            |
 | `Image`             | `Image`             | `data:` URI or absolute local path; Kitty/iTerm2 only                                                       |
 
-There is deliberately **no** `Button`, `Card`, `Tabs`, `Modal`, `CheckBox`, `Slider`, `DateTimeInput`, `ChoicePicker`, `Icon`, `Video`, `AudioPlayer` or `Divider`. pi-tui has no such primitive, and pretending otherwise would be a fake UI. A surface using an unknown component renders a visible `⚠ unsupported component: X` line and reports the name in the tool result instead of failing.
+The built-in catalog deliberately has **no** `Button`, `Card`, `Tabs`, `Modal`, `CheckBox`, `Slider`, `DateTimeInput`, `ChoicePicker`, `Icon`, `Video`, `AudioPlayer` or `Divider`. pi-tui has no such primitive, and pretending otherwise would be a fake UI. A surface using an unknown component renders a visible `⚠ unsupported component: X` line and reports the name in the tool result instead of failing.
 
-This is an A2UI **protocol client with a Pi-specific catalog**, not an implementation of the A2UI Basic Catalog. A `createSurface` that names another `catalogId` is rejected with an actionable error.
+This is an A2UI **protocol client with a Pi-specific catalog**, not an implementation of the A2UI Basic Catalog. A `createSurface` may select any registered catalog; unregistered catalog IDs are rejected with an actionable error.
+
+## Custom catalogs and components
+
+- **JSON definitions:** load catalog schemas and installed-widget mappings from `~/.pi/agent/a2ui/config.json` or a trusted project's `.pi/a2ui/config.json`. Project settings take precedence; replacements must be explicit.
+- **New widget implementations:** use `defineTuiCatalog` and `createA2uiExtension` from `pi-a2ui-tui/api` in a normal trusted Pi extension. Load that provider instead of the default extension so the A2UI tools have one owner.
+- **Other hosts:** `registerA2uiTools(pi, backend)` from `pi-a2ui-tui/tools` registers the same four tools against any `A2uiBackend`, without loading terminal widgets. `pi-a2ui-tui/core` supplies an optional renderer-neutral Node runtime. Interactive browser/desktop rendering still requires that host's adapter and transport.
+
+See the [extension guide](docs/EXTENDING.md), [JSON configuration example](examples/custom-catalog-config/config.json), [runnable Gauge provider](examples/custom-catalog.ts), and [independent headless backend](examples/headless-backend.ts).
 
 ## Protocol conformance (v1.0)
 
@@ -70,7 +78,7 @@ The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/pack
 - **Errors** — protocol codes with JSON Pointer paths: `VALIDATION_FAILED`, `UNALLOWED_PARENT`/`UNALLOWED_CHILD`, `INTEGRITY_ERROR`, `CATALOG_NOT_FOUND`, `EXPRESSION_ERROR`, `EXECUTION_ERROR`, `INVALID_FUNCTION_CALL`. Tool results use the standard error shape (`code`, `surfaceId`, `path`, `message`), and renderer evaluation failures appear in the tool result's `errors` plus the card.
 - **Accessibility** — `@accessibility.hidden` removes a subtree and its focus stops, `label`/`description` are exposed to the host, `live: polite|assertive` announces changed text, and labels are inferred from visible content when none are declared.
 
-The one deliberate exception is **catalogs**: the renderer implements the Pi terminal catalog, not the A2UI Basic Catalog.
+Catalog compatibility is explicit: the renderer implements its registered catalogs, not an assumed A2UI Basic Catalog.
 
 ## Interaction
 
@@ -100,7 +108,7 @@ Each surface is persisted as a compact `createSurface` snapshot: resolved compon
 
 ## Not TUI mode
 
-In `print`, `json` and `rpc` modes there is no card, so `present_a2ui` renders the surface once to plain text and returns it in the tool result. Actions never fire because nothing is focused.
+In `print`, `json` and `rpc` modes there is no card, so `present_a2ui` renders the surface once to plain text and returns it in the tool result. Discovery and present/update results report `renderer: "text", interactive: false`; turn context includes Pi-specific `a2uiHost` with the same information. No UI action can arrive in these modes: ask in plain text and wait for an explicit answer instead. A browser/RPC client needs a separate rendering and action bridge; this package does not start one.
 
 ## Remote and untrusted content
 

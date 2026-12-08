@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { Catalog, spec } from "@a2ui/web_core/catalog";
+import { TUI_WIDGETS, type TuiComponentApi } from "./renderer.js";
+import { CatalogRegistry } from "./registry.js";
 import {
   ActionSchema,
   BASIC_FUNCTIONS,
@@ -246,18 +248,18 @@ export const imageApi = {
 };
 
 export const TUI_COMPONENT_APIS = [
-  textApi,
-  markdownApi,
-  boxApi,
-  vstackApi,
-  hstackApi,
-  spacerApi,
-  inputApi,
-  selectListApi,
-  settingsListApi,
-  loaderApi,
-  imageApi,
-] as const;
+  { ...textApi, widget: TUI_WIDGETS.Text },
+  { ...markdownApi, widget: TUI_WIDGETS.Markdown },
+  { ...boxApi, widget: TUI_WIDGETS.Box },
+  { ...vstackApi, widget: TUI_WIDGETS.VStack },
+  { ...hstackApi, widget: TUI_WIDGETS.HStack },
+  { ...spacerApi, widget: TUI_WIDGETS.Spacer },
+  { ...inputApi, widget: TUI_WIDGETS.Input },
+  { ...selectListApi, widget: TUI_WIDGETS.SelectList },
+  { ...settingsListApi, widget: TUI_WIDGETS.SettingsList },
+  { ...loaderApi, widget: TUI_WIDGETS.Loader },
+  { ...imageApi, widget: TUI_WIDGETS.Image },
+] satisfies TuiComponentApi[];
 
 export const COMPONENT_NAMES: readonly string[] = TUI_COMPONENT_APIS.map((api) => api.name);
 
@@ -320,11 +322,13 @@ components render a visible warning instead of breaking the surface.`;
 export const tuiCatalog = new Catalog(
   TUI_CATALOG_ID,
   "1.0",
-  TUI_COMPONENT_APIS as unknown as Array<{ name: string; schema: z.ZodTypeAny }>,
-  BASIC_FUNCTIONS as never,
+  TUI_COMPONENT_APIS,
+  BASIC_FUNCTIONS,
   undefined,
   CATALOG_INSTRUCTIONS,
 );
+
+export const defaultRegistry = new CatalogRegistry([tuiCatalog], TUI_CATALOG_ID);
 
 /** The published catalog document, sent to the agent by `list_a2ui_catalogs`. */
 export function catalogDefinition(includeSchema: boolean): Record<string, unknown> {

@@ -1,21 +1,23 @@
 # pi-a2ui-tui 架构
 
-本扩展是 **A2UI v1.0 协议终端客户端**。它只用 [pi-tui](https://www.npmjs.com/package/@earendil-works/pi-tui) 内置组件渲染 surface；没有浏览器、Chromium、Web Component，也没有代理自定义组件。
+本扩展是 **A2UI v1.0 协议终端客户端**。默认使用 [pi-tui](https://www.npmjs.com/package/@earendil-works/pi-tui) 内置组件，也支持用户配置目录与可信插件控件。没有浏览器、Chromium 或 Agent 提供的可执行组件代码；surface 始终是 JSON 数据。[扩展指南](EXTENDING.md)说明公共 API、配置与其它渲染环境的边界。
 
 ## 分层
 
-1. **Pi 工具与传输**：`present_a2ui` 创建 surface 并接受 `createSurface`、`updateComponents`、`updateDataModel`；`update_a2ui` 发送有序更新、函数消息或 `deleteSurface`；`call_a2ui_renderer` 处理无 surface 的渲染函数调用；`list_a2ui_catalogs` 返回 `urn:pi:a2ui:tui:v1` 目录。
-2. **A2UI 处理器**：`@a2ui/web_core` 的 `MessageProcessor`、`SurfaceModel` 与 `NodeResolver` 负责消息校验、组件树、`@path` 绑定、`@checks` 求值、action 解析。这条路径不接触 DOM。
-3. **终端渲染器**：`src/renderer.ts` 把已解析的组件节点映射为 pi-tui 组件。每个节点保留一个 widget 实例（缓存键为 `instanceId`），因此光标位置、选中项和动画在重绘间保持；props 每次重绘重新读取。
-4. **卡片宿主**：`src/card.ts` 在聊天记录内渲染标题、正文、分页和折叠状态；`src/session.ts` 管理 surface 的运行时资源、焦点和持久化，不设数量上限。业务生命周期由 Agent 的创建、更新和删除消息决定。
+1. **渲染无关工具层**：`src/tools.ts` 的 `registerA2uiTools(pi, backend)` 定义同样四个工具，执行只依赖 `src/backend.ts` 的 `A2uiBackend`，不加载终端组件、目录或 Session。四个操作均支持同步/异步实现，传递工具调用 ID 与取消信号。`pi-a2ui-tui/tools` 是非终端宿主的入口。
+2. **默认 Pi 终端宿主**：`index.ts` 仅导出 `src/tui.ts` 的默认安装器与 `createA2uiExtension`。`src/tui-backend.ts` 将通用 backend 操作连接到终端 Session；`src/tui-presentation.ts` 单独负责工具结果格式、卡片挂载、嵌套调用、焦点快捷键。会话恢复、回合上下文与业务 action 传输由终端宿主安装，不是通用工具层的隐含要求。
+3. **目录与配置**：`src/registry.ts` 为默认宿主的一个会话固定目录集合；`src/config.ts` 读取全局与可信项目 JSON 配置。校验、处理、发现、函数、快照和能力使用同一 registry。其它 backend 可使用自己的目录和传输实现，不必提供终端 widget。
+4. **渲染无关运行时**：`src/runtime.ts` 与 `src/processing.ts` 通过 SDK 的 `MessageProcessor`、`SurfaceModel`、`NodeResolver` 处理协议、状态、绑定、action 和快照，不导入 Pi/TUI。`pi-a2ui-tui/core` 可供其它 Node 宿主选用；`src/snapshot.ts` 保留带默认终端目录的兼容包装。
+5. **终端 surface adapter**：`src/surface.ts` 将运行时连接到 `src/renderer.ts`。widget 随目录组件 API 一起注册，按 SDK 已解析的 catalog 身份选择，不使用全局组件名表。实例以 `instanceId` 保留；更新时清理移除实例，隐藏但仍在树中的实例保留。
+6. **卡片宿主**：`src/card.ts` 管理内联卡片、分页、折叠；`src/session.ts` 管理 Pi 持久化与 TUI 焦点。默认宿主在非 TUI 模式只返回文本，并显式声明 `interactive: false`；没有浏览器/RPC 交互桥接。其它 backend 的 `renderer` 标识不局限于 tui/text，且自行管理输入通道和资源生命周期。
 
 ## 组件目录
 
-目录由 zod + `Catalog` 单一定义生成，同时产出：`list_a2ui_catalogs` 的 JSON Schema、处理器校验使用的 schema、渲染器的实现注册表。目录成员只包含 pi-tui 真实存在的能力：`Text`、`Markdown`、`Box`、`VStack`、`HStack`、`Spacer`、`Input`、`SelectList`、`SettingsList`、`Loader`、`Image`。
+每个终端组件 API 包含 schema 和 `widget` 实现定义；同一组 API 构建 SDK `Catalog`，用于发现、校验与 widget 选择。内置目录成员为：`Text`、`Markdown`、`Box`、`VStack`、`HStack`、`Spacer`、`Input`、`SelectList`、`SettingsList`、`Loader`、`Image`。
 
 被刻意排除的组件（`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`）没有终端等价物。未知组件渲染为 `⚠ unsupported component: X` 提示行，并出现在工具结果的 `warnings` 中，不会中断 surface。
 
-`createSurface.catalogId` 缺省时注入本扩展目录；指向其它目录（包括 A2UI Basic Catalog）时返回 `UNSUPPORTED_CATALOG` 错误，并提示调用 `list_a2ui_catalogs`。
+`createSurface.catalogId` 缺省时注入 registry 配置的默认目录；也可选择任意已注册目录。未注册目录（默认包括 A2UI Basic Catalog）返回 `UNSUPPORTED_CATALOG`。全局配置位于 `<getAgentDir()>/a2ui/config.json`，可信项目配置位于 `.pi/a2ui/config.json`。JSON 目录通过 SDK `Catalog.fromJson` 加载，只映射已安装 widget，不导入可执行文件。新控件与函数经 Pi 的可信扩展加载器提供。
 
 ## 用户决策技能
 
@@ -46,7 +48,7 @@
 
 ## 持久化
 
-每个 surface 以一条紧凑 `createSurface` 快照持久化（`pi.appendEntry("a2ui-surface", …)`）：已解析组件 + 当前数据模型，每个回合边界都会包含本地编辑。`sendDataModel: true` 额外把模型同步给 Agent 的回合上下文和出站 action metadata。`deleteSurface` 写入 `a2ui-surface-deleted` 墓碑，恢复后仍保持删除状态。切换、fork、树导航和退出会话只释放运行时资源，不写业务删除墓碑；恢复时重建所选分支中全部未删除 surface，不恢复任何 JavaScript 状态。
+每个 surface 以一条紧凑 `createSurface` 快照持久化（`pi.appendEntry("a2ui-surface", …)`）：已解析组件 + 当前数据模型，每个回合边界都会包含本地编辑。`sendDataModel: true` 额外把模型同步给 Agent 的回合上下文和出站 action metadata。`deleteSurface` 写入 `a2ui-surface-deleted` 墓碑，恢复后仍保持删除状态。切换、fork、树导航和退出会话只释放运行时资源，不写业务删除墓碑；恢复时重建所选分支中全部未删除 surface，不恢复任何 JavaScript 状态。快照保留默认及逐组件目录身份；缺失目录显示恢复诊断，不替换成内置同名组件。不兼容变更必须使用新的版本化目录 ID。
 
 ## Surface 生命周期所有权
 
@@ -60,7 +62,7 @@ Surface 的业务生命周期只由 Agent 管理：通过 `present_a2ui` 创建�
 - action 走 5 token / 500 ms 补充的令牌桶，避免按键重复触发无限回合。
 - `Image` 只接受 `data:` URI 或绝对本地路径，从不抓取远程 URL；`openUrl` 不打开任何东西，只显示 URL。
 - 所有文本在渲染前去除 ANSI 与双向控制字符。
-- surface 是纯 JSON，不执行任何脚本，因此“生成 UI 代码”这一类沙箱问题在此不存在。
+- surface 与配置是纯 JSON，不执行 Agent 代码；可信 provider 与普通 Pi 扩展一样拥有完整进程权限，不是沙箱。项目配置受项目 trust 门禁保护。
 
 ## 协议一致性
 
@@ -68,7 +70,7 @@ Surface 的业务生命周期只由 Agent 管理：通过 `present_a2ui` 创建�
 
 - **信封**：六种 agent→renderer 消息全部交给 `MessageProcessor` 的 v1.0 适配器校验；`error` 码与 JSON Pointer 由 SDK 的 `mapErrorToRendererMessage` 产出。
 - **渲染器→agent**：`action`、`callAgentFunction`、`rendererFunctionResponse`、`error` 由处理器生成，`src/surface.ts` 原样投递为 follow-up 消息。
-- **能力与数据模型**：`src/snapshot.ts#rendererCapabilities` 调用 `getRendererCapabilities`（只广播 catalog id，完整 schema 由 `list_a2ui_catalogs` 提供，避免每回合数 KB 的上下文开销）；`sendDataModel` 的 metadata 由 `getRendererDataModel` 序列化。
+- **能力与数据模型**：`src/processing.ts#rendererCapabilities` 按 registry 缓存并调用 `getRendererCapabilities`（只广播 catalog id，完整 schema 由 `list_a2ui_catalogs` 提供，避免每回合数 KB 的上下文开销）；`sendDataModel` 的 metadata 由 `getRendererDataModel` 序列化。
 - **元数据**：surface 的 `metadata`/`extensions` 直接透传 `SurfaceModel`，`@metadata` 随组件快照保留；`updateComponents` 整条替换由 SDK 处理。
 - **无障碍**：`@accessibility` 由 binder 解析成 `props.accessibility`；`src/renderer.ts` 只做终端映射（隐藏、标签/描述、live 播报、默认语义）。
 - **求值失败**：订阅 `SurfaceModel.onError`（在解析器首次运行前订阅），把 `EXPRESSION_ERROR`/`EXECUTION_ERROR` 收进工具结果的 `errors` 与卡片；带 `functionCallId` 的 agent 函数失败额外以 `error` 信封回报给 agent。

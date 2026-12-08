@@ -1,0 +1,10 @@
+{
+  "catalogs": [
+    {
+      "file": "catalogs/notices.json",
+      "extends": "urn:pi:a2ui:tui:v1",
+      "widgets": { "Notice": "Text" }
+    }
+  ],
+  "defaultCatalogId": "urn:example:a2ui:notices:v1"
+}

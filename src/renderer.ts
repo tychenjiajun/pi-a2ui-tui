@@ -22,6 +22,9 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { getValue } from "@a2ui/web_core/reactivity";
 import { ResolvedBinding, isComponentNode, type ComponentNode } from "@a2ui/web_core/resolution";
 import type { DataModel } from "@a2ui/web_core/state";
+import type { ComponentApi } from "@a2ui/web_core/catalog";
+import { childNodes } from "./tree.js";
+export { childNodes } from "./tree.js";
 
 export type SurfaceAction = () => void | Promise<void>;
 
@@ -86,6 +89,23 @@ export interface NodeWidget extends Component {
   dispose?(): void;
 }
 
+/** A trusted terminal implementation attached to its catalog component API. */
+export interface WidgetDefinition {
+  create(context: WidgetContext, node: ComponentNode): NodeWidget;
+  interactive?(props: Props): boolean;
+  children?(props: Props): ComponentNode[];
+  inputHints?(props: Props): string[];
+}
+
+export interface TuiComponentApi extends ComponentApi {
+  readonly widget: WidgetDefinition;
+}
+
+export function widgetDefinition(node: ComponentNode): WidgetDefinition | undefined {
+  const widget = (node.impl as Partial<TuiComponentApi> | undefined)?.widget;
+  return widget && typeof widget.create === "function" ? widget : undefined;
+}
+
 export interface WidgetContext {
   readonly host: RenderHost;
   readonly dataModel: DataModel;
@@ -95,19 +115,19 @@ export interface WidgetContext {
 }
 
 /** A resolved prop holds either a literal or a `ResolvedBinding` snapshot. */
-function bindingValue<T = unknown>(input: unknown): T | undefined {
+export function bindingValue<T = unknown>(input: unknown): T | undefined {
   if (input instanceof ResolvedBinding) return input.value as T;
   return input as T;
 }
 
-function writable(input: unknown): ((next: unknown) => void) | undefined {
+export function writable(input: unknown): ((next: unknown) => void) | undefined {
   if (input && typeof input === "object" && typeof (input as { set?: unknown }).set === "function")
     return (input as { set: (next: unknown) => void }).set;
   return undefined;
 }
 
 /** Surface text is untrusted: never let it move the cursor or reorder the screen. */
-function clean(text: string): string {
+export function clean(text: string): string {
   // oxlint-disable-next-line eslint/no-control-regex -- terminal injection is the target
   return (
     stripVTControlCharacters(text)
@@ -118,7 +138,7 @@ function clean(text: string): string {
   );
 }
 
-function asString(input: unknown, fallback = ""): string {
+export function asString(input: unknown, fallback = ""): string {
   const raw = bindingValue(input);
   if (raw === undefined || raw === null) return fallback;
   if (typeof raw === "string") return clean(raw);
@@ -195,10 +215,12 @@ function inferredLabel(props: Props, accessibility: ResolvedAccessibility): stri
   return undefined;
 }
 
-const INTERACTIVE_TYPES = new Set(["Input", "SelectList", "SettingsList"]);
-
 function isInteractiveNode(node: ComponentNode, props: Props): boolean {
-  return INTERACTIVE_TYPES.has(node.type) || isAction(props.action);
+  return widgetDefinition(node)?.interactive?.(props) ?? isAction(props.action);
+}
+
+function childrenOf(node: ComponentNode, props: Props): ComponentNode[] {
+  return widgetDefinition(node)?.children?.(props) ?? childNodes(props);
 }
 
 function asChildren(input: unknown): ComponentNode[] {
@@ -298,6 +320,7 @@ function clipLines(lines: readonly string[], width: number): string[] {
 
 export class SurfaceRenderer {
   private readonly cache = new Map<string, NodeWidget>();
+  private readonly definitions = new Map<string, WidgetDefinition | undefined>();
   private stops: NodeWidget[] = [];
   private focus: string | undefined;
   private rendered: string[] = [];
@@ -342,16 +365,39 @@ export class SurfaceRenderer {
   unsupported(): string[] {
     const found = new Set<string>();
     const walk = (node: ComponentNode) => {
-      if (node.state === "unknown-type") found.add(node.type);
+      if (node.state === "unknown-type" || (node.state === "resolved" && !widgetDefinition(node))) found.add(node.type);
       const props = getValue(node.props) ?? {};
-      for (const child of [...asChildren(props.children), ...asChildren(props.child)]) walk(child);
+      for (const child of childrenOf(node, props)) walk(child);
     };
     const root = this.rootNode();
     if (root) walk(root);
     return [...found];
   }
 
+  /** Release removed instances even when a card is currently folded. */
+  reconcile(): void {
+    const root = this.rootNode();
+    const live = new Map<string, ComponentNode>();
+    const visit = (node: ComponentNode): void => {
+      if (live.has(node.instanceId)) return;
+      live.set(node.instanceId, node);
+      for (const child of childrenOf(node, getValue(node.props) ?? {})) visit(child);
+    };
+    if (root) visit(root);
+    for (const [id, widget] of this.cache) {
+      const node = live.get(id);
+      if (node === widget.node && this.definitions.get(id) === widgetDefinition(node)) continue;
+      widget.dispose?.();
+      this.cache.delete(id);
+      this.definitions.delete(id);
+      this.focusFlags.delete(id);
+    }
+    this.stops = this.stops.filter((widget) => this.cache.get(widget.node.instanceId) === widget);
+    this.entries = [];
+  }
+
   render(width: number): string[] {
+    this.reconcile();
     const root = this.rootNode();
     this.stops = [];
     if (!root) {
@@ -408,7 +454,7 @@ export class SurfaceRenderer {
         });
       }
       if (hidden) return;
-      for (const child of [...asChildren(props.children), ...asChildren(props.child)]) walk(child, hidden);
+      for (const child of childrenOf(node, props)) walk(child, hidden);
     };
     walk(root, false);
     return entries;
@@ -449,12 +495,12 @@ export class SurfaceRenderer {
   private build(node: ComponentNode): NodeWidget {
     if (isHiddenNode(node)) return new HiddenWidget(this.context, node);
     let widget = this.cache.get(node.instanceId);
-    const kind = node.state === "unknown-type" ? "Unsupported" : node.type;
-    if (!widget || widget.constructor !== WIDGETS[kind]?.class) {
+    const definition = node.state === "unknown-type" ? undefined : widgetDefinition(node);
+    if (!widget || this.definitions.get(node.instanceId) !== definition) {
       widget?.dispose?.();
-      const entry = WIDGETS[kind];
-      widget = entry ? new entry.class(this.context, node) : new UnsupportedWidget(this.context, node);
+      widget = definition ? definition.create(this.context, node) : new UnsupportedWidget(this.context, node);
       this.cache.set(node.instanceId, widget);
+      this.definitions.set(node.instanceId, definition);
     }
     widget.update?.(getValue(node.props) ?? {});
     if (widget.interactive) this.context.registerStop(widget);
@@ -465,18 +511,10 @@ export class SurfaceRenderer {
   inputHints(): string[] {
     const stop = this.stops.find((entry) => entry.node.instanceId === this.focus);
     if (!stop) return [];
-    switch (stop.node.type) {
-      case "Input": {
-        const props = getValue(stop.node.props) ?? {};
-        return ["Type to edit", isAction(props.submit) ? "Enter submit" : "Enter unbound"];
-      }
-      case "SelectList":
-        return ["↑/↓ choose", "Enter select"];
-      case "SettingsList":
-        return ["↑/↓ setting", "Enter/Space change"];
-      default:
-        return stop.activate ? ["Enter activate"] : [];
-    }
+    return (
+      widgetDefinition(stop.node)?.inputHints?.(getValue(stop.node.props) ?? {}) ??
+      (stop.activate ? ["Enter activate"] : [])
+    );
   }
 
   handleInput(data: string): boolean {
@@ -529,6 +567,10 @@ export class SurfaceRenderer {
   dispose(): void {
     for (const widget of this.cache.values()) widget.dispose?.();
     this.cache.clear();
+    this.definitions.clear();
+    this.focusFlags.clear();
+    this.announced.clear();
+    this.entries = [];
     this.stops = [];
     this.rendered = [];
   }
@@ -711,7 +753,7 @@ class HStackWidget extends StackWidget {
   }
 }
 
-class BoxWidget extends Widget {
+class BoxWidget extends TextWidget {
   private child?: NodeWidget;
   override update(props: Props): void {
     super.update(props);
@@ -719,6 +761,9 @@ class BoxWidget extends Widget {
     this.child = child && !isHiddenNode(child) ? this.context.build(child) : undefined;
   }
   render(width: number): string[] {
+    const marker = this.interactive ? (this.focused ? this.theme().fg("accent", "▸ ") : "  ") : "";
+    const available = width;
+    if (this.interactive) width = Math.max(1, width - 2);
     const theme = this.theme();
     const padX = Math.min(4, asNumber(this.props.paddingX) ?? 1);
     const padY = Math.min(4, asNumber(this.props.paddingY) ?? 0);
@@ -737,7 +782,11 @@ class BoxWidget extends Widget {
     const fill = Array.from({ length: padY }, () => " ".repeat(width));
     const lines = [...fill, ...framed, ...fill];
     const background = typeof this.props.background === "string" ? this.props.background : undefined;
-    return background ? lines.map((line) => theme.bg(background as never, line)) : lines;
+    const styled = background ? lines.map((line) => theme.bg(background as never, line)) : lines;
+    return clipLines(
+      styled.map((line) => marker + line),
+      available,
+    );
   }
   invalidate(): void {
     this.child?.invalidate();
@@ -943,25 +992,27 @@ class SettingsListWidget extends Widget {
 
 class LoaderWidget extends Widget {
   private loader?: Loader;
-  constructor(context: WidgetContext, node: ComponentNode) {
-    super(context, node);
-    const tui = context.host.tui;
-    if (tui) {
-      const theme = context.host.theme;
+  private indicatorKey = "";
+  override update(props: Props): void {
+    super.update(props);
+    const key = JSON.stringify([props.frames, props.intervalMs]);
+    const tui = this.context.host.tui;
+    if (tui && key !== this.indicatorKey) {
+      this.loader?.stop();
+      this.indicatorKey = key;
+      const theme = this.context.host.theme;
       this.loader = new Loader(
         tui,
         (text) => theme.fg("accent", text),
         (text) => theme.fg("muted", text),
-        asString(getValue(node.props)?.message),
-        Array.isArray(getValue(node.props)?.frames)
-          ? { frames: (getValue(node.props)!.frames as string[]).map(String) }
-          : undefined,
+        asString(props.message),
+        {
+          ...(Array.isArray(props.frames) ? { frames: props.frames.map((frame) => clean(String(frame))) } : {}),
+          ...(asNumber(props.intervalMs) !== undefined ? { intervalMs: asNumber(props.intervalMs) } : {}),
+        },
       );
       this.loader.start();
     }
-  }
-  override update(props: Props): void {
-    super.update(props);
     this.loader?.setMessage(asString(props.message));
   }
   render(width: number): string[] {
@@ -1054,21 +1105,30 @@ class HiddenWidget extends Widget {
   invalidate(): void {}
 }
 
-interface WidgetEntry {
-  class: new (context: WidgetContext, node: ComponentNode) => NodeWidget;
+function widget(
+  implementation: new (context: WidgetContext, node: ComponentNode) => NodeWidget,
+  options: Omit<WidgetDefinition, "create"> = {},
+): WidgetDefinition {
+  return { create: (context, node) => new implementation(context, node), ...options };
 }
 
-const WIDGETS: Record<string, WidgetEntry> = {
-  Text: { class: TextWidget },
-  Markdown: { class: MarkdownWidget },
-  Box: { class: BoxWidget },
-  VStack: { class: VStackWidget },
-  HStack: { class: HStackWidget },
-  Spacer: { class: SpacerWidget },
-  Input: { class: InputWidget },
-  SelectList: { class: SelectListWidget },
-  SettingsList: { class: SettingsListWidget },
-  Loader: { class: LoaderWidget },
-  Image: { class: ImageWidget },
-  Unsupported: { class: UnsupportedWidget },
-};
+/** Implementations are attached to catalog APIs, never looked up globally by name. */
+export const TUI_WIDGETS = {
+  Text: widget(TextWidget),
+  Markdown: widget(MarkdownWidget),
+  Box: widget(BoxWidget),
+  VStack: widget(VStackWidget),
+  HStack: widget(HStackWidget),
+  Spacer: widget(SpacerWidget),
+  Input: widget(InputWidget, {
+    interactive: () => true,
+    inputHints: (props) => ["Type to edit", isAction(props.submit) ? "Enter submit" : "Enter unbound"],
+  }),
+  SelectList: widget(SelectListWidget, { interactive: () => true, inputHints: () => ["↑/↓ choose", "Enter select"] }),
+  SettingsList: widget(SettingsListWidget, {
+    interactive: () => true,
+    inputHints: () => ["↑/↓ setting", "Enter/Space change"],
+  }),
+  Loader: widget(LoaderWidget),
+  Image: widget(ImageWidget),
+} satisfies Record<string, WidgetDefinition>;

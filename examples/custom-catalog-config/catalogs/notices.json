@@ -1,0 +1,15 @@
+{
+  "protocolVersion": "1.0",
+  "catalogId": "urn:example:a2ui:notices:v1",
+  "instructions": "Use Notice for a short message. Its text accepts a string or an A2UI dynamic binding. This catalog has no form controls.",
+  "components": {
+    "Notice": {
+      "type": "object",
+      "properties": {
+        "component": { "const": "Notice" },
+        "text": { "$ref": "common_types.json#/$defs/DynamicString" }
+      },
+      "required": ["component", "text"]
+    }
+  }
+}
