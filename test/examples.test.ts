@@ -22,25 +22,48 @@ for (const file of ["coffee-order", "release-checklist", "ask-user"]) {
   });
 }
 
-test("coffee-order Input Enter submits the current name and keeps the surface alive", async () => {
+test("coffee-order keeps local edits off the wire until a commit action", async () => {
   const sent: Array<{ content: string }> = [];
   const session = new Session({
     appendEntry() {},
-    sendMessage: (message: { content: string }) => sent.push(message),
+    sendMessage: (message: unknown) => sent.push(message as { content: string }),
   } as unknown as ExtensionAPI);
   try {
     const spec = JSON.parse(readFileSync(new URL("../examples/coffee-order.json", import.meta.url), "utf8"));
     const result = session.present(spec);
     const card = session.card(result);
+    card.focused = true;
     card.render(80);
-    card.handleInput("Ada");
+
+    // Typing and cycling the form are bindings, not User Actions (A2UI
+    // "Agent synchronization"): they update the model and send nothing.
+    card.handleInput("Jiajun");
+    card.handleInput("\t");
+    card.render(80);
+    card.handleInput("\r");
+    card.handleInput("\t");
+    card.render(80);
+    card.handleInput("\r");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(sent.length, 0, "local edits never start a turn");
+    assert.equal(card.surface()!.dataModel.get("/name"), "Jiajun");
+    assert.equal(card.surface()!.dataModel.get("/milk"), "oat");
+
+    // The commit action carries the whole data model in its metadata.
+    card.handleInput("\t");
+    card.handleInput("\t");
     card.render(80);
     card.handleInput("\r");
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(sent.length, 1);
     const payload = JSON.parse(sent[0]!.content);
-    assert.equal(payload.message.action.name, "name-submitted");
-    assert.deepEqual(payload.message.action.context, { name: "Ada" });
+    assert.equal(payload.message.action.name, "confirm");
+    assert.deepEqual(payload.metadata.a2uiRendererDataModel.surfaces["coffee-order"], {
+      name: "Jiajun",
+      size: "m",
+      milk: "oat",
+      syrup: "none",
+    });
     assert.deepEqual(session.surfaceIds(), ["coffee-order"]);
   } finally {
     session.dispose();

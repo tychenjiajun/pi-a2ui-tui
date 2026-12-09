@@ -17,7 +17,7 @@ import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
 } from "@earendil-works/pi-tui";
-import { sanitizeText } from "./protocol.js";
+import { MAX_IMAGE_BYTES as IMAGE_BYTE_LIMIT, sanitizeText } from "./protocol.js";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { getValue } from "@a2ui/web_core/reactivity";
 import { ResolvedBinding, isComponentNode, type ComponentNode } from "@a2ui/web_core/resolution";
@@ -1072,7 +1072,7 @@ class LoaderWidget extends Widget {
 }
 
 /** Local images are read on the render path: bound both file size and decoded URI size. */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = IMAGE_BYTE_LIMIT;
 const MAX_IMAGE_URI_CHARS = Math.ceil((MAX_IMAGE_BYTES * 4) / 3);
 
 /** Decode a `data:` URI or a local image file within the size budget. */

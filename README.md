@@ -98,10 +98,10 @@ Value edits write straight into the A2UI data model. `@checks` (`required`, `reg
 
 - The agent owns each surface's business lifecycle: create it, reuse it with `update_a2ui`, and send `deleteSurface` when completed, cancelled or superseded. There is no surface-count limit or automatic eviction.
 - Users interact with, focus and fold cards; folding or leaving a card does not delete its surface. The Pi-internal `a2ui-context` message lists all `liveSurfaces` (`surfaceId`, `title`) each turn so the agent can manage them.
-- A `present_a2ui`/`update_a2ui` call accepts 1–128 protocol messages, each ≤ 64 KiB total per call.
-- A rendered body is capped at **40 rows** per page.
+- A `present_a2ui`/`update_a2ui` call accepts 1–128 protocol messages, ≤ 64 KiB of JSON per call, nesting depth 32. These are Pi transport limits, not A2UI rules — the protocol fixes no numeric bounds — so `list_a2ui_catalogs` advertises them as `limits` and the catalog instructions repeat them.
+- A rendered body is capped at **40 rows** per page (display only; the surface and its data model stay complete).
 - `deleteSurface` records a business deletion and releases resources. Session switch, fork, tree navigation and shutdown only release runtime resources; all undeleted surfaces can be rebuilt from the selected branch's snapshots.
-- Actions are rate limited (5-token bucket, 500 ms refill) so a key-repeat loop cannot start an unbounded number of turns.
+- Every action is delivered exactly once, in the order it was generated: `present_a2ui` replies, `confirm`-style commits and renderer function replies are never merged, dropped or reordered. Each one is a separate follow-up turn, so surfaces that make every keystroke an action cost a turn per keystroke — bind passive edits to the data model instead (see the [A2UI specification](https://a2ui.org/specification/v1.0-a2ui/#renderer-to-agent-updates): _passive data changes do not trigger a network request on their own_).
 
 ## Persistence
 
@@ -113,7 +113,7 @@ In `print`, `json` and `rpc` modes there is no card, so `present_a2ui` renders t
 
 ## Remote and untrusted content
 
-`Image` accepts `data:` URIs and absolute local image paths up to 5 MB only; remote URLs and larger files are **not** read and render as `[image: alt]`. `openUrl` never opens anything: the URL is surfaced as a notification. All strings are terminal-sanitized (ANSI, bidi and other control characters removed) before rendering.
+`Image` accepts `data:` URIs and absolute local image paths up to 5 MB only. A literal remote `src` is rejected at the tool boundary (`UNSUPPORTED_A2UI`) rather than silently degraded; a remote value that only appears at runtime through a binding renders as `[image: alt]`. `openUrl` never opens anything: the URL is surfaced as a notification. All strings are terminal-sanitized (ANSI, bidi and other control characters removed) before rendering.
 
 ## Manual smoke test
 
@@ -127,12 +127,12 @@ examples/coffee-order.json and call tools.present_a2ui with that object.
 Render the actual UI, not Markdown or a JSON listing.
 
 This is a demo; do not place a real order.
-Acknowledge name-submitted, size-changed and extras-changed events,
-but keep the surface alive. On confirm, summarize the selected values
-and send deleteSurface; on cancel, send deleteSurface.
+Name, size and extras are local edits: do not expect a message for them.
+On confirm, summarize the selected values from the data model and send
+deleteSurface; on cancel, send deleteSurface.
 ```
 
-Press **Ctrl+Alt+A** (**Ctrl+Option+A** on macOS), type a name and press Enter: the example's `Input.submit` emits `name-submitted`. Use Tab/Shift+Tab for other controls, Esc to return to the prompt, and Ctrl+Q to fold without deleting. Use a fresh session or delete the old `coffee-order` surface before presenting the example again.
+Edit the fields locally, then pick a verb: **confirm** is the only message the example sends, and its metadata carries the whole data model. Press **Ctrl+Alt+A** (**Ctrl+Option+A** on macOS) to focus the card, **Tab/Shift+Tab** to move between rows, **Esc** to return to the prompt, and **Ctrl+Q** to fold without deleting. Use a fresh session or delete the old `coffee-order` surface before presenting the example again.
 
 ## Development
 

@@ -288,15 +288,19 @@ values (\`{"@path": "/pointer"}\`, \`{"@call": "formatCurrency", "args": {...}}\
 ## Interaction
 
 - \`Input\`, \`SelectList\` and \`SettingsList\` are interactive form rows. Their
-  values are two-way data bindings.
+  values are two-way data bindings: edits update the local data model and are
+  sent to the agent with the next \`action\`, never on their own.
 - Any component with an \`action\` becomes a focusable row; Enter dispatches it.
   A row of \`Text\` components with actions is the terminal equivalent of a
   button: put the verbs last, e.g. \`HStack\` of "Cancel" and "Create".
-- \`Input.submit\`, \`SelectList.select\` and \`SettingsList.change\` dispatch on
-  Enter, selection and change. Input Enter does nothing unless \`submit\` is set.
-  Actions start an agent turn and do not destroy the surface.
+- \`Input.submit\`, \`SelectList.select\` and \`SettingsList.change\` are optional
+  discrete actions: each fires its own message as a separate agent turn. Leave
+  them out unless the agent must react to that specific gesture; a commit
+  action carrying the data model is usually enough.
 - Use \`@checks\` on \`Input\` (\`required\`, \`regex\`, \`length\`, \`numeric\`,
   \`email\`) to validate; the first failing message renders under the field.
+- \`Image\` reads a \`data:\` URI or an absolute local path of at most 5 MB. Remote
+  URLs are never fetched; state a local path or inline data instead.
 - Cards do not automatically take keyboard focus. Ctrl+Alt+A (Ctrl+Option+A on
   macOS) focuses and opens the newest surface. Tab/Shift+Tab move between rows,
   Esc returns to the prompt, Ctrl+Q collapses the panel. PgUp/PgDn page a tall surface.
@@ -313,8 +317,13 @@ values (\`{"@path": "/pointer"}\`, \`{"@call": "formatCurrency", "args": {...}}\
   and title) each turn, independently of \`sendDataModel\`. Use it to find surfaces
   to reuse or delete. Session cleanup releases resources without business deletion.
 
-## Not available
+## Limits
 
+These are transport-binding limits of the Pi terminal host, not A2UI protocol
+rules: 1-128 messages per call, 64 KiB of JSON per call, nesting depth 32, and a
+surface body paged at 40 rows. Never invent a limit not stated here.
+
+## Not available
 There is no \`Button\`, \`Card\`, \`Tabs\`, \`Modal\`, \`CheckBox\`, \`Slider\`,
 \`DateTimeInput\`, \`ChoicePicker\`, \`Icon\`, \`Video\`, \`AudioPlayer\` or
 \`Divider\` component in this catalog. Use \`SelectList\` for choices, a

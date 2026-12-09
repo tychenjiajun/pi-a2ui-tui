@@ -7,6 +7,25 @@ export const MAX_RESULT_BYTES = 64 * 1024;
 export const MAX_RESULT_DEPTH = 32;
 /** Terminal rows rendered per surface page. */
 export const MAX_BODY_ROWS = 40;
+/** Largest image the terminal adapter will read (data: URI or local file). */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Limits of this Pi-side transport binding. A2UI v1.0 fixes none of these
+ * numbers: the protocol leaves framing, size and depth bounds to the binding
+ * and only requires ordered, exactly-once delivery. They are advertised in
+ * `list_a2ui_catalogs` so an agent can plan instead of discovering them by
+ * rejection.
+ */
+export const LIMITS = {
+  messagesPerCall: MAX_MESSAGES,
+  requestBytes: MAX_RESULT_BYTES,
+  nestingDepth: MAX_RESULT_DEPTH,
+  bodyRowsPerPage: MAX_BODY_ROWS,
+  imageBytes: MAX_IMAGE_BYTES,
+  imageSources: ["data:image/*", "absolute local path"],
+  transport: "one renderer-to-agent message per user action, in generation order",
+} as const;
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 

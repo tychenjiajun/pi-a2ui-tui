@@ -56,6 +56,8 @@ export interface A2uiCatalogListing extends A2uiInteraction {
   catalogs: readonly (Record<string, unknown> & { catalogId: string })[];
   defaultCatalogId: string;
   instructions?: string;
+  /** Binding limits that A2UI itself does not define; advertised so an agent can plan. */
+  limits?: Readonly<Record<string, unknown>>;
 }
 
 /**

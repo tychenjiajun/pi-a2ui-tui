@@ -12,6 +12,27 @@ const UPDATE_KINDS = [
 
 const CREATE_KINDS = ["createSurface", "updateComponents", "updateDataModel"];
 
+/** Reject remote `Image.src` values: this binding only reads data: URIs and local files. */
+function assertImageSources(json: JsonValue[]): void {
+  for (const message of json) {
+    if (!isRecord(message)) continue;
+    for (const kind of ["createSurface", "updateComponents"]) {
+      const payload = message[kind];
+      if (!isRecord(payload) || !Array.isArray(payload.components)) continue;
+      for (const component of payload.components) {
+        if (!isRecord(component) || component.component !== "Image") continue;
+        const src = component.src;
+        if (typeof src === "string" && /^(https?:)?\/\//i.test(src.trim()))
+          throw new A2uiInputError(
+            "UNSUPPORTED_A2UI",
+            "Image.src must be a data: URI or an absolute local path; remote URLs are never fetched.",
+            typeof component.id === "string" ? { path: `#/components/${component.id}/src` } : {},
+          );
+      }
+    }
+  }
+}
+
 /**
  * Validate initial messages against a session's registered catalogs.
  */
@@ -51,6 +72,7 @@ export function presentMessages(value: unknown, registry: CatalogRegistry): Json
     if (typeof payload.surfaceId === "string" && payload.surfaceId !== surfaceId)
       throw new A2uiInputError("INVALID_A2UI", `messages[${index}] targets another surface.`);
   }
+  assertImageSources(json);
   return json;
 }
 
@@ -72,6 +94,7 @@ export function updateMessages(surfaceId: string, value: unknown): JsonValue[] {
     if (keys[0] === "deleteSurface" && index !== json.length - 1)
       throw new A2uiInputError("INVALID_A2UI", "deleteSurface must be the final message.");
   }
+  assertImageSources(json);
   return json;
 }
 

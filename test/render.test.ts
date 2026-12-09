@@ -71,10 +71,15 @@ test("unknown components render a warning instead of breaking the surface", () =
 });
 
 test("images fall back to alt text without terminal graphics", () => {
-  const fixture = createSurface([
-    { id: "root", component: "VStack", children: ["img"] },
-    { id: "img", component: "Image", src: "https://example.com/cat.png", alt: "a cat" },
-  ]);
+  // A bound source can only be judged at render time; a literal remote URL is
+  // rejected earlier, at the tool boundary (`UNSUPPORTED_A2UI`).
+  const fixture = createSurface(
+    [
+      { id: "root", component: "VStack", children: ["img"] },
+      { id: "img", component: "Image", src: { "@path": "/src" }, alt: "a cat" },
+    ],
+    { src: "https://example.com/cat.png" },
+  );
   assert.match(fixture.render(40).join("\n"), /\[image: a cat\]/);
   fixture.dispose();
 });

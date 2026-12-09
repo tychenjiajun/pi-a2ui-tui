@@ -129,7 +129,7 @@ Lifecycle and safety:
 - A widget instance is retained by the SDK's `instanceId`, not merely the source component ID. `update` receives current resolved props before rendering.
 - A2UI bindings are not always plain literals. Use exported `asString`, `bindingValue`, and `writable` helpers. `asString` sanitizes terminal text; do not render untrusted values as raw ANSI.
 - Decode untrusted images with exported `imageSource(source)`: it accepts a `data:` URI or an absolute local image file within the `MAX_IMAGE_BYTES` (5 MB) budget and returns `undefined` for anything else, including unreadable paths, so a custom image widget cannot throw on the render path.
-- Dispatch user actions through `context.host.onAction(node, action)` so the runtime limiter and outbound protocol remain in effect. Write edits through the binding setter, then invalidate the host.
+- Dispatch user actions through `context.host.onAction(node, action)` so the outbound protocol remains in effect. Every dispatched action is delivered exactly once, in order; never drop, merge or reorder them in an adapter. Write edits through the binding setter, then invalidate the host.
 - Layout widgets construct children with `context.build(child)` and maintain child `top` positions for focus/mouse handling. Use the public `childNodes` helper for resolved slots.
 - Return lines that fit the supplied terminal width. Preserve Pi's cursor-marker/focus contract when wrapping editable controls.
 - Implement `dispose` for timers, subscriptions and external resources. Removed instances are reconciled on surface updates even while their card is folded. Hidden but still-present nodes retain their instances. The session disposes all remaining widgets when it ends.

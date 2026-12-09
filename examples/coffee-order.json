@@ -22,7 +22,6 @@
             "label": "Name for the cup",
             "placeholder": "Ada",
             "value": { "@path": "/name" },
-            "submit": { "event": { "name": "name-submitted", "context": { "name": { "@path": "/name" } } } },
             "@checks": [
               {
                 "condition": { "@call": "required", "args": { "value": { "@path": "/name" } } },
@@ -38,8 +37,7 @@
               { "label": "Medium", "value": "m", "description": "240 ml" },
               { "label": "Large", "value": "l", "description": "360 ml" }
             ],
-            "value": { "@path": "/size" },
-            "select": { "event": { "name": "size-changed", "context": { "size": { "@path": "/size" } } } }
+            "value": { "@path": "/size" }
           },
           {
             "id": "extras",
@@ -47,8 +45,7 @@
             "items": [
               { "id": "milk", "label": "Milk", "path": "/milk", "values": ["whole", "oat", "soy"] },
               { "id": "syrup", "label": "Syrup", "path": "/syrup", "values": ["none", "vanilla", "caramel"] }
-            ],
-            "change": { "event": { "name": "extras-changed" } }
+            ]
           },
           { "id": "actions", "component": "HStack", "gap": 2, "children": ["cancel", "confirm"] },
           {

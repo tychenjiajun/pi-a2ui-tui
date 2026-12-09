@@ -74,6 +74,29 @@ export class Session {
     private catalogs: CatalogRegistry = defaultRegistry,
   ) {}
 
+  /**
+   * Deliver one renderer-to-agent message. The A2UI transport contract requires
+   * every message to be delivered exactly once, in generation order, so actions
+   * are forwarded synchronously and never merged, dropped or reordered.
+   */
+  private deliver(
+    surfaceId: string,
+    cardId: string,
+    title: string,
+    message: JsonValue,
+    metadata: JsonValue | undefined,
+  ): void {
+    this.pi.sendMessage(
+      {
+        customType: "a2ui-response",
+        content: JSON.stringify(metadata === undefined ? { message } : { message, metadata }),
+        display: true,
+        details: { surfaceId, cardId, title, value: message, ...(metadata ? { metadata } : {}) },
+      },
+      { deliverAs: "followUp", triggerTurn: true },
+    );
+  }
+
   get registry(): CatalogRegistry {
     return this.catalogs;
   }
@@ -278,17 +301,7 @@ export class Session {
           this.host((node, action) => {
             holder.surface?.dispatch(node as never, action);
           }),
-        onOutbound: (message, metadata) => {
-          this.pi.sendMessage(
-            {
-              customType: "a2ui-response",
-              content: JSON.stringify(metadata === undefined ? { message } : { message, metadata }),
-              display: true,
-              details: { surfaceId, cardId, title, value: message, ...(metadata ? { metadata } : {}) },
-            },
-            { deliverAs: "followUp", triggerTurn: true },
-          );
-        },
+        onOutbound: (message, metadata) => this.deliver(surfaceId, cardId, title, message, metadata),
         notify: (message, level) => this.context?.ui.notify(message, level ?? "warning"),
         onInvalidate: () => this.requestRender(),
       });

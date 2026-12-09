@@ -8,7 +8,7 @@ import type {
   A2uiCatalogListing,
 } from "./backend.js";
 import { callRendererFunction } from "./processing.js";
-import type { JsonValue } from "./protocol.js";
+import { LIMITS, type JsonValue } from "./protocol.js";
 import type { Session } from "./session.js";
 
 /** Terminal session adapter. The generic tool layer never constructs a Session. */
@@ -55,6 +55,7 @@ export class TuiBackend implements A2uiBackend {
       catalogs: registry.catalogs.map((catalog, index) => ({ ...definitions[index], catalogId: catalog.id })),
       defaultCatalogId: registry.defaultCatalogId,
       instructions: registry.require(registry.defaultCatalogId).instructions,
+      limits: LIMITS,
       ...this.session.interaction,
     };
   }

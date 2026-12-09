@@ -6,7 +6,6 @@ import { childNodes } from "./tree.js";
 import { A2uiInputError, isRecord, protocolError, terminalText, type JsonValue } from "./protocol.js";
 import { compactSurfaceState, createProcessor, presentMessages } from "./processing.js";
 import type { CatalogRegistry } from "./registry.js";
-import { A2uiEventLimiter } from "./limiter.js";
 export type RuntimeAction = () => void | Promise<void>;
 
 export interface SurfaceRuntimeOptions {
@@ -37,8 +36,6 @@ export class SurfaceRuntime {
   private readonly processor: MessageProcessor;
   private readonly resolver: NodeResolver;
   private readonly surface: SurfaceModel;
-  private readonly limiter = new A2uiEventLimiter();
-  private limited = false;
   private disposed = false;
   private readonly warnings = new Set<string>();
   private readonly problems: SurfaceError[] = [];
@@ -204,16 +201,8 @@ export class SurfaceRuntime {
   }
 
   dispatchAction(action: RuntimeAction): void {
-    if (!this.limiter.take()) {
-      if (!this.limited) {
-        this.limited = true;
-        this.options.notify(
-          `A2UI surface ${this.id} is emitting too many actions; extra turns are dropped.`,
-          "warning",
-        );
-      }
-      return;
-    }
+    // Every user action is delivered exactly once and in generation order: the
+    // A2UI transport contract forbids dropping or reordering renderer messages.
     void Promise.resolve(action()).catch(() => {});
     this.options.onInvalidate();
   }
