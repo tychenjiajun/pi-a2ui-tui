@@ -2,6 +2,8 @@
 export type {
   A2uiBackend,
   A2uiCallContext,
+  A2uiExpressAdapter,
+  A2uiExpressRequest,
   A2uiInteraction,
   A2uiPresentRequest,
   A2uiPresentResult,
@@ -22,3 +24,5 @@ export {
 export { A2uiInputError, type JsonValue } from "./protocol.js";
 export { childNodes } from "./tree.js";
 export { getValue, effect } from "@a2ui/web_core/reactivity";
+export { z } from "zod";
+export { createExpressAdapter, decompileExpress, type ExpressAdapterOptions } from "./inference.js";

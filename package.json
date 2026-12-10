@@ -38,29 +38,31 @@
     "test": "tsx --test --test-concurrency=1 test/*.test.ts"
   },
   "dependencies": {
+    "@a2ui/agent": "0.3.0",
     "@a2ui/web_core": "0.17.0",
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
-    "@types/node": "^22.20.7",
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
+    "@earendil-works/pi-ai": "1.9.0",
+    "@earendil-works/pi-coding-agent": "1.9.0",
+    "@earendil-works/pi-tui": "1.9.0",
+    "@types/node": "^26.6.11",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
-    "tsx": "^4.20.0",
-    "typebox": "^1.4.7",
+    "tsx": "^4.23.15",
+    "typebox": "^1.4.8",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.7.0",
-    "@earendil-works/pi-tui": "^1.7.0",
-    "typebox": "^1.0.0"
+    "@earendil-works/pi-coding-agent": "^1.9.0",
+    "@earendil-works/pi-tui": "^1.9.0",
+    "typebox": "^1.4.8"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.19.0"
   },
+  "packageManager": "pnpm@12.28.0",
   "pi": {
     "extensions": [
       "./index.ts"

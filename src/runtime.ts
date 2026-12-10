@@ -130,6 +130,9 @@ export class SurfaceRuntime {
   get dead(): boolean {
     return this.disposed;
   }
+  get catalogId(): string {
+    return this.surface.defaultCatalog?.id ?? this.options.registry.defaultCatalogId;
+  }
   get dataModel(): SurfaceModel["dataModel"] {
     return this.surface.dataModel;
   }

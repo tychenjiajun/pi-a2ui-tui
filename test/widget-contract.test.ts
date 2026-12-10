@@ -4,7 +4,7 @@ import { Catalog, spec } from "@a2ui/web_core/catalog";
 import { ChildSchema, DynamicStringSchema, ActionSchema } from "@a2ui/web_core/v1_0";
 import { getValue } from "@a2ui/web_core/reactivity";
 import { isComponentNode } from "@a2ui/web_core/resolution";
-import { z } from "zod";
+import { z } from "../src/api.js";
 import { CatalogRegistry } from "pi-a2ui-tui/core";
 import { defineTuiCatalog, TUI_WIDGETS, type Props, type NodeWidget, childNodes } from "pi-a2ui-tui/api";
 import { Surface } from "../src/surface.js";

@@ -4,6 +4,8 @@ export { registerA2uiTools, type A2uiToolPresentations, type A2uiToolDetails } f
 export type {
   A2uiBackend,
   A2uiCallContext,
+  A2uiExpressAdapter,
+  A2uiExpressRequest,
   A2uiInteraction,
   A2uiPresentRequest,
   A2uiPresentResult,
@@ -31,6 +33,7 @@ export {
 } from "./renderer.js";
 export { Catalog, spec, type ComponentApi, type FunctionImplementation } from "@a2ui/web_core/catalog";
 export { z } from "zod";
+export { createExpressAdapter, decompileExpress, type ExpressAdapterOptions } from "./inference.js";
 export {
   DynamicStringSchema,
   DynamicNumberSchema,

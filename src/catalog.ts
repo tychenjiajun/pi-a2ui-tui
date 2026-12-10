@@ -90,7 +90,8 @@ export const textApi = {
         paddingY: SizeSchema,
         action: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Plain or wrapped text with theme colors, padding and a line cap."),
     { mixins: [] },
   ),
 };
@@ -104,7 +105,8 @@ export const markdownApi = {
         maxLines: SizeSchema,
         action: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Themed Markdown with an optional line cap."),
     { mixins: [] },
   ),
 };
@@ -121,7 +123,8 @@ export const boxApi = {
         border: z.boolean().optional(),
         action: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Padded background panel with an optional border around a single child."),
     { mixins: [] },
   ),
 };
@@ -135,7 +138,8 @@ export const vstackApi = {
         gap: SizeSchema,
         align: AlignSchema,
       })
-      .strict(),
+      .strict()
+      .describe("Vertical stack; children are component ids or one repeat template."),
     { mixins: [] },
   ),
 };
@@ -149,7 +153,8 @@ export const hstackApi = {
         gap: SizeSchema,
         align: AlignSchema,
       })
-      .strict(),
+      .strict()
+      .describe("Horizontal row; children are component ids or one repeat template."),
     { mixins: [] },
   ),
 };
@@ -161,7 +166,8 @@ export const spacerApi = {
       .object({
         lines: SizeSchema,
       })
-      .strict(),
+      .strict()
+      .describe("Blank lines between siblings."),
     { mixins: [] },
   ),
 };
@@ -179,7 +185,8 @@ export const inputApi = {
         /** Dispatched when the user presses Enter in this field. */
         submit: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Single-line text field with a two-way value binding, optional checks and submit action."),
     { mixins: ["Checkable"] },
   ),
 };
@@ -196,7 +203,8 @@ export const selectListApi = {
         /** Dispatched whenever the selection changes. */
         select: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Vertical options with a two-way selected value; Enter may dispatch select."),
     { mixins: [] },
   ),
 };
@@ -211,7 +219,8 @@ export const settingsListApi = {
         /** Dispatched whenever a setting changes. */
         change: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Rows that read and write data-model paths; values cycle in place."),
     { mixins: [] },
   ),
 };
@@ -225,7 +234,8 @@ export const loaderApi = {
         frames: z.array(z.string()).max(32).optional(),
         intervalMs: z.number().int().min(50).max(5000).optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Animated spinner with a message."),
     { mixins: [] },
   ),
 };
@@ -242,23 +252,61 @@ export const imageApi = {
         maxHeightCells: SizeSchema,
         action: ActionSchema.optional(),
       })
-      .strict(),
+      .strict()
+      .describe("Inline image from a data: URI or absolute local path; Kitty/iTerm2 only."),
     { mixins: [] },
   ),
 };
 
+/**
+ * Composition rules of the terminal catalog (`allowedParents` /
+ * `allowedChildren`, A2UI v1.0 "Composition validation rules").
+ *
+ * Every component may be the surface root or a slot value of a container. A
+ * container declares no `allowedChildren`, which the protocol reads as "any
+ * component is allowed" — deliberately, because this host renders an unknown
+ * component as a visible warning instead of rejecting the surface, and a closed
+ * child list would fail that degradation. Leaves declare an empty
+ * `allowedChildren`: they have no child property, so no placement can nest
+ * anything under them. A placement these rules forbid is rejected with
+ * `UNALLOWED_PARENT` / `UNALLOWED_CHILD`.
+ */
+const CONTAINER_TYPES = ["Box", "VStack", "HStack"] as const;
+
+/** Parents any component accepts: the surface root container plus every slot. */
+export const ALLOWED_PARENTS: readonly string[] = ["Surface", ...CONTAINER_TYPES];
+/** A leaf has no child slot; the component schema (not this list) is the gate. */
+const LEAF_CHILDREN: readonly string[] = [];
+
+type ComponentApiWithoutWidget = Omit<TuiComponentApi, "widget">;
+
+const container = <Api extends ComponentApiWithoutWidget>(
+  api: Api,
+  widget: TuiComponentApi["widget"],
+): TuiComponentApi => ({
+  ...api,
+  widget,
+  allowedParents: [...ALLOWED_PARENTS],
+});
+const leaf = <Api extends ComponentApiWithoutWidget>(api: Api, widget: TuiComponentApi["widget"]): TuiComponentApi => ({
+  ...api,
+  widget,
+  allowedParents: [...ALLOWED_PARENTS],
+  allowedChildren: [...LEAF_CHILDREN],
+});
+
 export const TUI_COMPONENT_APIS = [
-  { ...textApi, widget: TUI_WIDGETS.Text },
-  { ...markdownApi, widget: TUI_WIDGETS.Markdown },
-  { ...boxApi, widget: TUI_WIDGETS.Box },
-  { ...vstackApi, widget: TUI_WIDGETS.VStack },
-  { ...hstackApi, widget: TUI_WIDGETS.HStack },
-  { ...spacerApi, widget: TUI_WIDGETS.Spacer },
-  { ...inputApi, widget: TUI_WIDGETS.Input },
-  { ...selectListApi, widget: TUI_WIDGETS.SelectList },
-  { ...settingsListApi, widget: TUI_WIDGETS.SettingsList },
-  { ...loaderApi, widget: TUI_WIDGETS.Loader },
-  { ...imageApi, widget: TUI_WIDGETS.Image },
+  leaf(textApi, TUI_WIDGETS.Text),
+  leaf(markdownApi, TUI_WIDGETS.Markdown),
+  container(boxApi, TUI_WIDGETS.Box),
+  container(vstackApi, TUI_WIDGETS.VStack),
+  container(hstackApi, TUI_WIDGETS.HStack),
+  leaf(spacerApi, TUI_WIDGETS.Spacer),
+  leaf(inputApi, TUI_WIDGETS.Input),
+  leaf(selectListApi, TUI_WIDGETS.SelectList),
+  leaf(settingsListApi, TUI_WIDGETS.SettingsList),
+  leaf(loaderApi, TUI_WIDGETS.Loader),
+  leaf(imageApi, TUI_WIDGETS.Image),
 ] satisfies TuiComponentApi[];
 
 export const COMPONENT_NAMES: readonly string[] = TUI_COMPONENT_APIS.map((api) => api.name);
@@ -272,18 +320,59 @@ values (\`{"@path": "/pointer"}\`, \`{"@call": "formatCurrency", "args": {...}}\
 
 ## Composition
 
-- This listing is an index of component and function names. Call
-  \`list_a2ui_catalogs\` with \`includeSchemas: true\` for the exact prop types,
-  bindings, actions and validation rules before composing a surface.
+- This listing gives one signature per component and function, in the form
+  \`Input(value, @checks?, label?, placeholder?, submit?)\`: required props
+  first, optional props after a \`?\`, followed by \`-> returnType\` for
+  functions and a one-line description. Call \`list_a2ui_catalogs\` with
+  \`includeSchemas: true\` only when you need the exact prop types, bindings,
+  actions and validation rules for props you are about to use.
 - Put exactly one root component on a surface. It is usually a \`VStack\` inside
   a \`Box\` so the panel has a background and padding.
 - \`VStack\` and \`HStack\` take \`children\`: an array of component ids, or a
   template \`{"componentId": "row", "path": "/items"}\` to repeat a component once
   per array entry, with \`{"@path": "field"}\` inside the template resolving
-  against that entry.
+  against that entry. Inside a template, \`{"@call": "@index"}\` is that
+  entry's 0-based position (\`args: {"offset": n}\` shifts it). \`@index\` is a
+  system function resolved by the renderer; it is not listed under \`functions\`
+  and fails outside a template iteration.
 - Widths are terminal columns; the card is at most 96 columns wide. Prefer short
   labels and let \`Text\` wrap.
 - Use \`gap\` (0-2), \`paddingX\`/\`paddingY\` (0-2), \`Spacer\` and \`Box\` for spacing.
+
+## Composition rules
+
+- Each component's signature is followed by its \`allowedParents\`, and leaves
+  also declare \`allowedChildren: []\`. Every component may be the surface root
+  (parent \`"Surface"\`) or a slot value of \`Box\`, \`VStack\` or \`HStack\`;
+  those containers declare no child restriction, so they hold any component
+  (including an unknown one, which renders as a warning). A leaf has no child
+  property, so a leaf can never be a container.
+- A placement the declared rules forbid is rejected with \`UNALLOWED_PARENT\` or
+  \`UNALLOWED_CHILD\`, naming the offending component ids, and the whole message
+  batch is refused. The rules apply to \`updateComponents\` as well, walking the
+  surface the batch would leave behind.
+
+## One paint, then patches
+
+- Paint a surface with a single \`createSurface\` message that inlines
+  \`components\` and the initial \`dataModel\`; the renderer applies the data
+  model first, so bindings resolve on the first paint. \`createSurface\` plus
+  \`updateComponents\` plus \`updateDataModel\` for the same screen is three
+  messages for one paint.
+- \`updateComponents\` adds or updates components by id. To change one label or
+  one row, send only that component; never re-send the whole tree. New ids are
+  added and ids you omit stay as they are — but an id you do send is replaced in
+  full, so repeat every prop it still needs (omitted props and \`@metadata\` are
+  dropped, not merged). There is no per-component delete: remove the id from its
+  parent's \`children\` instead.
+- State belongs in the data model, read through bindings. A value that can change
+  without a layout change is a \`{"@path": ...}\` binding, not a rewritten
+  literal: send \`updateDataModel\` (or let the user edit the bound row) and the
+  whole surface updates in place.
+- Every component needs an id that is unique within its surface; ids are the
+  patch unit and the handle used by actions (\`sourceComponentId\`). Ids follow
+  UAX #31: \`user_card\` and \`userCard\` are valid, \`user-card\`, \`1st_item\`
+  and \`user.card\` are not.
 
 ## Interaction
 

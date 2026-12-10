@@ -6,6 +6,8 @@
 
 ## 安装
 
+需要 Node.js **22.19.0+** 和 Pi **1.9.0+**。开发使用 pnpm **12.28.0**（已在 `package.json` 中固定）。
+
 ```bash
 pi install pi-a2ui-tui
 ```
@@ -33,11 +35,42 @@ pi -e ./index.ts --skill ./skills/a2ui
 
 [提问模式](skills/a2ui/references/ask-user-patterns.md) 包含下载偏好、实现范围澄清和发布/审阅/取消审批。[ask-user 示例](examples/ask-user.json) 是本扩展终端目录的可运行参考，不是通用 A2UI payload。
 
-复杂工具参数优先通过可用的 codemode 构造：解析匹配目录的示例，或组合小型、可复用对象，避免手写巨大的嵌套字面量。`messages` 必须是消息对象数组，不能是 JSON 字符串。简单的直接调用仍然支持。[参数构造示例](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) 已纳入真实 codemode 集成测试。
+嵌套布局可优先使用宿主声明支持的 Express；复杂 JSON 参数优先通过可用的 codemode 构造：解析匹配目录的示例，或组合小型、可复用对象。`messages` 必须是消息对象数组，不能是 JSON 字符串。简单的直接调用仍然支持。[参数构造示例](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) 已纳入真实 codemode 集成测试。
+
+## Express 输入
+
+终端宿主同时支持 wire JSON 与 [A2UI Express](https://a2ui.org/concepts/inference-formats/)，由官方 `@a2ui/agent` SDK 编译。发现结果的 `inputFormats` 声明可用格式；调用 `list_a2ui_catalogs({ includeExpress: true })` 获取目录生成的 Express 签名与指引。默认“必填项在前”的索引仅用于 JSON 发现，**不是** Express 的位置参数约定；推荐按名称传参。
+
+例如在 codemode 中：
+
+```js
+text(
+  await tools.present_a2ui({
+    title: "确认姓名",
+    surfaceId: "name-confirm",
+    express: `
+$/name = ""
+root = VStack([
+  Input(value=$/name, label="姓名", checks=[?required],
+        submit=Event("confirm", {name: $/name})),
+  Text("取消", action=Event("cancel"))
+])`,
+  }),
+);
+```
+
+通过 `update_a2ui({ surfaceId: "name-confirm", express: '$/name="Ada"' })` 更新数据；重新赋值 `root` 可更新原布局；`express: 'deleteSurface("name-confirm")'` 删除原 surface。渲染或预填值仍不代表用户提交了答案。
+
+- `messages` 与 `express` 必须且只能传一个；Express 是原始源码字符串，不加 `<a2ui>` 标签或 Markdown 围栏。
+- Express 创建时必须提供 `surfaceId`，可选 `catalogId` 选择一个已注册目录。更新自动沿用存活 surface 的目录，不允许切换。
+- 每次调用只操作一个 surface；工具提供目标与更新上下文，无需写 `surface(...)`。无 surface 的 RPC 仍使用 `call_a2ui_renderer`。
+- 源码与编译结果受限：64 KiB UTF-8、源码/JSON 嵌套深度 32、最多 128 条编译消息；字符串与注释不计入源码嵌套深度。
+- 编译错误返回 `INVALID_EXPRESS`、`path: "#/express"`，以及 SDK 提供的 `help`、`line`（从 1 起）和 `column`（从 0 起）。编译失败不应用任何部分结果。
+- 持久化始终使用标准 wire 消息；`pi-a2ui-tui/core` 的 `decompileExpress` 可将消息反编译为原始 Express。详见[adapter API](docs/EXTENDING.md#express-adapter)。
 
 ## 目录
 
-默认提供 `urn:pi:a2ui:tui:v1`；`list_a2ui_catalogs` 同时列出用户或插件注册的目录。不传 `includeSchemas` 时目录只包含组件与函数名称及其属性索引，便于廉价发现；需要完整 JSON Schema 时传 `includeSchemas: true`。内置目录包含：
+默认提供 `urn:pi:a2ui:tui:v1`；`list_a2ui_catalogs` 同时列出用户或插件注册的目录。不传 `includeSchemas` 时目录给出每个组件/函数的一行签名（必填项在前、可选项带 `?`）与说明，也就是 A2UI skill 生成器提供给模型的形式，便于廉价发现；需要完整 JSON Schema 时传 `includeSchemas: true`，返回符合 Catalog 结构的文档：完整 JSON Schema、每个组件的 `x-props` 名称索引、`$schema`，以及从 Core SDK 派生并将目录引用到的标准类型定义并入 `$defs`。组件仍使用协议规定的 `common_types.json#/$defs/...` 引用形式，读取时去掉文档名后到 `$defs` 中查找即可，无需联网。内置目录包含：
 
 | 组件                | pi-tui              | 说明                                                                  |
 | ------------------- | ------------------- | --------------------------------------------------------------------- |
@@ -52,7 +85,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 | `Loader`            | `Loader`            | 动画提示（非 TUI 时为静态文本）                                       |
 | `Image`             | `Image`             | 仅 `data:` URI 或本地绝对路径；需 Kitty/iTerm2                        |
 
-内置目录刻意不支持：`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`。终端没有这些原语，硬凑就是假 UI。未知组件会显示 `⚠ unsupported component: X`，并出现在工具结果的 `warnings` 中，不会使 surface 崩溃。
+内置目录刻意不支持：`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`。终端没有这些原语，硬凑就是假 UI。JSON 中的未知组件会显示 `⚠ unsupported component: X`，并出现在工具结果的 `warnings` 中，不会使 surface 崩溃；Express 则会在编译时拒绝所选目录未声明的组件。
 
 这是“A2UI 协议 + Pi 终端目录”的客户端，**不是** A2UI Basic Catalog 的实现。`createSurface.catalogId` 可选择任意已注册目录；未注册目录会被拒绝。
 
@@ -66,7 +99,7 @@ pi -e ./index.ts --skill ./skills/a2ui
 
 ## 协议一致性（v1.0）
 
-协议层直接使用官方 [`@a2ui/web_core`](https://www.npmjs.com/package/@a2ui/web_core) Core SDK；本扩展只提供传输、surface 生命周期和终端渲染，不重复实现协议：
+协议层直接使用官方 [`@a2ui/web_core`](https://www.npmjs.com/package/@a2ui/web_core) Core SDK；Express 编译、签名生成与反编译使用官方 [`@a2ui/agent`](https://www.npmjs.com/package/@a2ui/agent) Agent SDK；本扩展只补充传输、surface 生命周期和终端渲染，不重复实现协议：
 
 - **消息信封**：`createSurface`、`updateComponents`、`updateDataModel`、`deleteSurface`、`callRendererFunction`、`agentFunctionResponse` 全部由 SDK 的 v1.0 schema 校验。渐进渲染会缓冲组件直到 `root` 到达，期间显示 `Waiting for the surface root…`。
 - **数据绑定**：JSON Pointer、集合作用域内的相对路径、`@index`、`${…}` 插值（`formatString`）、协议类型转换、输入双向写回（自动创建路径），以及 `updateDataModel` 的 upsert 与 `null` 删除语义。

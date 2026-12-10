@@ -71,7 +71,7 @@ Rules:
 - Files must be JSON, no larger than 64 KiB each, and referenced relative to the configuration's `a2ui` directory. Absolute paths, escapes, symlink escapes, remote schema references, and executable module entries are rejected. Nothing is fetched from a catalog URL.
 - Invalid configuration fails closed: tools report a configuration error rather than silently substituting another catalog. Fix the file and start/reload the session.
 
-`list_a2ui_catalogs` returns every installed catalog, the configured default, and current interaction availability. Without `includeSchemas` each catalog is a compact index of component and function names with their props; `includeSchemas: true` returns the full JSON Schemas. `createSurface.catalogId` may name any advertised catalog; omitting it selects the configured default. Components can select another registered catalog with `@catalogId`.
+`list_a2ui_catalogs` returns every installed catalog, the configured default, and current interaction availability. Without `includeSchemas` each catalog is an index of one-line signatures (required props, then optional props marked `?`, plus a description); `includeSchemas: true` returns the catalog-shaped document: full JSON Schemas, an `x-props` name index, `$schema`, and the referenced standard types bundled into `$defs`. References keep the protocol's canonical `common_types.json#/$defs/...` form; resolve one by dropping the document name and looking the type up in `$defs`. `createSurface.catalogId` may name any advertised catalog; omitting it selects the configured default. Components can select another registered catalog with `@catalogId`.
 
 ## Trusted custom widgets
 
@@ -102,6 +102,20 @@ export default createA2uiExtension({
 });
 ```
 
+A component API may also declare the A2UI v1.0 composition rules, which the renderer then enforces on every `createSurface`/`updateComponents` batch:
+
+```ts
+const companyWidget = {
+  name: "CompanyWidget",
+  schema: companyWidgetSchema,
+  widget: companyWidgetDefinition,
+  allowedParents: ["Surface", "Box", "VStack", "HStack"],
+  allowedChildren: [],
+};
+```
+
+An illegal placement is rejected with `UNALLOWED_PARENT` or `UNALLOWED_CHILD`, the message naming both component ids, and the batch is refused. Omitting a field means "no restriction". Declare `allowedChildren` only when you want that rejection: the built-in containers omit it so an unknown component degrades to a visible warning, and `allowedChildren: []` on a leaf is descriptive — the schema is the gate, since a leaf has no child property. Validation walks the surface the batch would leave behind, so it catches a bad placement on the first paint and on later updates alike.
+
 A complete runnable provider is [`examples/custom-catalog.ts`](../examples/custom-catalog.ts), adding a data-bound `Gauge` component:
 
 ```sh
@@ -110,6 +124,12 @@ pi -e ./examples/custom-catalog.ts
 ```
 
 Ask the agent to discover catalogs and present a Gauge with `label: "Progress"` and `value: 70` using catalog `urn:example:a2ui:gauges:v1`.
+
+### Schema compatibility
+
+The project uses **Zod 3.25.76** throughout to match the A2UI 0.17 SDK. Import `z` from `pi-a2ui-tui/api` when defining terminal components and functions, or from `pi-a2ui-tui/core` for renderer-neutral catalogs. These exports share the SDK's Zod dependency; do not mix Zod 4 schemas with A2UI schemas.
+
+The SDK's Zod 3 dependency still triggers [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5); no patched Zod 3 release is available. Removing it requires an upstream A2UI SDK migration, not a forced Zod 4 override.
 
 ### Component contract
 
@@ -188,6 +208,33 @@ pi -e ./examples/headless-backend.ts
 ```
 
 This is an architectural example, not a browser client. A browser/native backend can implement the same contract without changing any agent tool calls.
+
+## Express adapter
+
+The packaged terminal host enables Express automatically. Other hosts remain JSON-only unless they pass an `A2uiExpressAdapter` as the fourth argument to `registerA2uiTools`. The backend contract is unchanged: `present` and `update` still receive only wire `messages`, never DSL source.
+
+For a single-catalog backend using a shared `CatalogRegistry`:
+
+```ts
+import { registerA2uiTools } from "pi-a2ui-tui/tools";
+import { createExpressAdapter, decompileExpress } from "pi-a2ui-tui/core";
+
+const express = createExpressAdapter({ registry }); // The backend uses this same registry.
+registerA2uiTools(pi, backend, {}, express);
+
+// Optional export/debugging: converts one surface's wire messages to raw source.
+const source = decompileExpress(messages, registry);
+```
+
+For reloadable or multi-catalog hosts, use `registry: () => currentRegistry` and provide `catalogForSurface(surfaceId)`, which returns the existing surface's default catalog ID or throws for an unknown surface. This resolver is host-owned, not a new required `A2uiBackend` method. It keeps updates and restored surfaces on their original catalog; conflicting `catalogId` overrides are rejected. Without a resolver, a single-catalog adapter falls back to its registry default (or the request's explicit selection).
+
+Discovery adds `inputFormats` and optionally `expressInstructions` when `includeExpress: true` is requested. Instructions combine a tool-specific raw-source contract with `ExpressPromptGenerator.generateCatalogInstructions()` from `@a2ui/agent`. Do not treat the legacy required-first lean signatures as positional Express signatures. Do not copy the SDK's conversational sentinel-tag or dummy-action instructions into tool arguments: optional actions remain optional, and user-decision gating is unchanged.
+
+Express requests supply exactly one of `express` or `messages`; creation additionally requires `surfaceId`, with optional `catalogId`. The adapter compiles only against the selected catalog, bounds source bytes and syntax nesting before compilation, checks every resulting message's target, then sends it through the same wire validation and runtime as JSON. Root assignments in updates are compiled as updates, not new surfaces. Deletion goes through `update_a2ui`; standalone surface-less RPC belongs to `call_a2ui_renderer`. The adapter does not execute functions or apply partial compiler results.
+
+Source and compiled wire payloads use the existing 64 KiB UTF-8 / nesting-32 / 128-message binding limits. `INVALID_EXPRESS` errors identify `#/express` and preserve SDK correction help and source locations where available (`line` is one-based, `column` zero-based). Persistence and restoration remain wire-only, including locally edited data. `decompileExpress(messages, registry, catalogId?)` infers a creation message's catalog; pass the catalog explicitly for custom-catalog update-only exports.
+
+See [the headless example](../examples/headless-backend.ts), which opts into Express without loading terminal widgets. The public adapter is synchronous today, but the interface permits asynchronous adapters and carries the tool-call ID and abort signal. Streaming, free-form assistant-output parsing, and a separate SDK `RendererState` mirror are intentionally not installed.
 
 ## Other rendering environments
 

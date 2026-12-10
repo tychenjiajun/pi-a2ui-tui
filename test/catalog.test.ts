@@ -48,10 +48,13 @@ test("catalog document carries schemas and instructions", () => {
   assert.ok(full.$defs, "full definition includes $defs");
   assert.ok(full.components!.Text!.properties.text, "full definition includes prop schemas");
 
-  const lean = definition(false) as { $defs?: unknown; components?: Record<string, { props?: string[] }> };
+  const lean = definition(false) as {
+    $defs?: unknown;
+    components?: Record<string, { signature?: string }>;
+  };
   assert.equal(lean.$defs, undefined);
   assert.deepEqual(Object.keys(lean.components ?? {}), [...COMPONENT_NAMES]);
-  assert.ok(lean.components!.Text!.props?.includes("text"), "the index lists component props");
+  assert.ok(lean.components!.Text!.signature?.startsWith("Text(text,"), "the index lists a component signature");
   assert.equal(JSON.stringify(lean).includes("$ref"), false, "the index has no unresolved references");
   assert.ok(
     JSON.stringify(lean).length * 2 < JSON.stringify(full).length,

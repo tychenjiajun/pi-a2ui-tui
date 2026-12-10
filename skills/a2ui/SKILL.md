@@ -21,9 +21,11 @@ If A2UI is unavailable or cannot render the question, use another available ques
 
 ## Construct valid parameters
 
-For nontrivial payloads, prefer codemode or an equivalent scripting tool when available. Parse a catalog-matched JSON example and adapt it, or build bindings, action contexts, components and messages in small named pieces. Reuse shared actions instead of repeating deep object literals. Moving one giant literal into a script does not prevent syntax errors.
+When discovery advertises `express` in `inputFormats`, request `includeExpress: true` for official catalog-derived instructions. For nested layouts, prefer raw Express in the tool's `express` string, without sentinel tags or Markdown fences. Supply `surfaceId` when creating; choose exactly one of `express` or `messages`. The lean required-first index is not a positional Express contract: use the generated signatures or keyword arguments. The same explicit submission and wait-for-user rules apply to both formats.
 
-Pass `messages` as an actual array of objects, not a JSON string or an array of stringified messages. The tool wrapper handles transport serialization. Small direct calls remain appropriate; scripting is a construction aid, not a rendering requirement. See the [construction example](references/ask-user-patterns.md#constructing-the-reference-payload).
+For nontrivial JSON payloads, prefer codemode or an equivalent scripting tool when available. Parse a catalog-matched JSON example and adapt it, or build bindings, action contexts, components and messages in small named pieces. Reuse shared actions instead of repeating deep object literals. Moving one giant literal into a script does not prevent syntax errors.
+
+When using JSON, pass `messages` as an actual array of objects, not a JSON string or an array of stringified messages. The tool wrapper handles transport serialization. Small direct calls remain appropriate; scripting is a construction aid, not a rendering requirement. See the [construction example](references/ask-user-patterns.md#constructing-the-reference-payload).
 
 ## Ask, wait, resume
 

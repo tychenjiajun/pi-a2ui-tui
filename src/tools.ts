@@ -1,11 +1,13 @@
 import type { ExtensionAPI, ExtensionContext, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import type { A2uiBackend, A2uiCallContext, A2uiDiagnostics, A2uiProblem } from "./backend.js";
+import type { A2uiBackend, A2uiCallContext, A2uiDiagnostics, A2uiExpressAdapter, A2uiProblem } from "./backend.js";
 import { A2uiInputError, errorMessage, type JsonValue } from "./protocol.js";
 
 export type {
   A2uiBackend,
   A2uiCallContext,
+  A2uiExpressAdapter,
+  A2uiExpressRequest,
   A2uiInteraction,
   A2uiProblem,
   A2uiDiagnostics,
@@ -34,6 +36,9 @@ export interface A2uiToolDetails extends Record<string, unknown> {
   code?: string;
   path?: string;
   functionCallId?: string;
+  line?: number;
+  column?: number;
+  help?: string;
   response?: JsonValue;
 }
 
@@ -63,7 +68,7 @@ const catalogParameters = Type.Object({
   includeSchemas: Type.Optional(
     Type.Boolean({
       description:
-        "Include full component and function JSON Schemas. Omit for a compact index of component/function names and their props.",
+        "Include full component and function JSON Schemas. Omit for one signature per component/function: required props first, optional props marked ?, plus a description.",
     }),
   ),
 });
@@ -76,6 +81,70 @@ const parameters = {
   list_a2ui_catalogs: catalogParameters,
   call_a2ui_renderer: rendererParameters,
 };
+
+const expressSource = Type.Optional(
+  Type.String({
+    minLength: 1,
+    maxLength: 65536,
+    description:
+      "Raw A2UI Express source, without <a2ui> tags or code fences. Mutually exclusive with messages. Request includeExpress: true from list_a2ui_catalogs for executable signatures.",
+  }),
+);
+const catalogIdParameter = Type.Optional(
+  Type.String({
+    minLength: 1,
+    description:
+      "Express catalog selection. Creation defaults to the advertised catalog; updates use the live surface's catalog.",
+  }),
+);
+const expressPresentParameters = Type.Object(
+  {
+    ...presentParameters.properties,
+    messages: Type.Optional(presentParameters.properties.messages),
+    surfaceId: Type.Optional(
+      Type.String({ minLength: 1, description: "Required for Express creation: ID of the new surface." }),
+    ),
+    catalogId: catalogIdParameter,
+    express: expressSource,
+  },
+  {
+    oneOf: [
+      { required: ["messages"], not: { required: ["express"] } },
+      { required: ["express", "surfaceId"], not: { required: ["messages"] } },
+    ],
+  },
+);
+const expressUpdateParameters = Type.Object(
+  {
+    ...updateParameters.properties,
+    messages: Type.Optional(updateParameters.properties.messages),
+    catalogId: catalogIdParameter,
+    express: expressSource,
+  },
+  {
+    oneOf: [
+      { required: ["messages"], not: { required: ["express"] } },
+      { required: ["express"], not: { required: ["messages"] } },
+    ],
+  },
+);
+const expressCatalogParameters = Type.Object({
+  ...catalogParameters.properties,
+  includeExpress: Type.Optional(
+    Type.Boolean({
+      description:
+        "Include official catalog-derived Express instructions and executable signatures. The default required-first index is not positional Express syntax.",
+    }),
+  ),
+});
+const expressParameters = {
+  ...parameters,
+  present_a2ui: expressPresentParameters,
+  update_a2ui: expressUpdateParameters,
+  list_a2ui_catalogs: expressCatalogParameters,
+};
+
+const registeredSchemas = new WeakMap<object, Record<string, unknown>>();
 
 function presentation(value?: ToolRenderers): ToolRenderers {
   if (!value) return {};
@@ -104,6 +173,9 @@ function failure(error: unknown) {
     ...(protocol?.path ? { path: protocol.path } : {}),
     ...(protocol?.surfaceId ? { surfaceId: protocol.surfaceId } : {}),
     ...(protocol?.functionCallId ? { functionCallId: protocol.functionCallId } : {}),
+    ...(protocol?.line !== undefined ? { line: protocol.line } : {}),
+    ...(protocol?.column !== undefined ? { column: protocol.column } : {}),
+    ...(protocol?.help ? { help: protocol.help } : {}),
   };
   return response(payload, payload);
 }
@@ -113,12 +185,42 @@ function context(toolCallId: string, signal: AbortSignal | undefined): A2uiCallC
   return { toolCallId, ...(signal ? { signal } : {}) };
 }
 
+async function wireMessages(
+  params: { messages?: unknown; express?: string; surfaceId?: string; catalogId?: string },
+  mode: "present" | "update",
+  adapter: A2uiExpressAdapter | undefined,
+  call: A2uiCallContext,
+): Promise<unknown> {
+  const hasMessages = params.messages !== undefined;
+  const hasExpress = params.express !== undefined;
+  if (hasMessages === hasExpress)
+    throw new A2uiInputError("INVALID_ARGUMENTS", "Supply exactly one of messages or express.");
+  if (hasMessages) return params.messages;
+  if (!adapter) throw new A2uiInputError("UNSUPPORTED_A2UI", "This host does not support Express input.");
+  if (typeof params.surfaceId !== "string" || !params.surfaceId.trim())
+    throw new A2uiInputError("INVALID_ARGUMENTS", "Express requires a non-empty surfaceId.");
+  const messages = await adapter.compile(
+    {
+      mode,
+      surfaceId: params.surfaceId,
+      express: params.express!,
+      ...(params.catalogId !== undefined ? { catalogId: params.catalogId } : {}),
+    },
+    call,
+  );
+  call.signal?.throwIfAborted();
+  return messages;
+}
+
 /** Register only the four protocol tools. Lifecycle, user-event transport and UI are host-owned. */
 export function registerA2uiTools(
   pi: Pick<ExtensionAPI, "registerTool">,
   backend: A2uiBackend,
   presentations: A2uiToolPresentations = {},
+  expressAdapter?: A2uiExpressAdapter,
 ): void {
+  const schemas = expressAdapter ? expressParameters : parameters;
+  registeredSchemas.set(pi, schemas);
   pi.registerTool({
     name: "present_a2ui",
     label: "Present A2UI",
@@ -129,16 +231,23 @@ export function registerA2uiTools(
       "Use for user decisions, clarification or approval before continuing, even if the user did not explicitly request a UI. This is an asynchronous ask_user-style interaction: wait for a real submitted action before gated work; rendering and prefilled defaults are not consent.",
       "Call list_a2ui_catalogs before composing a surface. Use an advertised catalog, not an assumed A2UI Basic Catalog; omission uses the advertised default. Pass includeSchemas: true for prop types, bindings, actions and validation rules.",
       "A surface is createSurface plus updateComponents/updateDataModel; the root component id is usually 'root'. Follow the selected catalog's component, binding and action schemas.",
+      ...(expressAdapter
+        ? [
+            "Prefer compact Express for nested layouts: call list_a2ui_catalogs with includeExpress: true, then pass surfaceId and raw express source instead of messages. Supply exactly one format. Use the official Express signatures, not the lean required-first index. Root assignments in update_a2ui update the existing surface.",
+          ]
+        : []),
       "Check interactive in discovery and present/update results. If false, ask in plain text and wait for an explicit answer instead of waiting for a UI action. Follow any interaction instructions supplied by the host.",
       "Bind an explicit submit action wherever an answer is meant to be submitted, using the selected catalog's action properties. Direct and nested tool calls have the same protocol semantics; presentation is owned by the host.",
       "Prefer codemode, when available, for complex payloads: JSON.parse a catalog-matched example or build bindings, actions, components and messages in small consts. Pass messages as an array of objects, not stringified JSON. Small direct calls remain supported.",
       "Own the surface lifecycle: reuse live surfaces with update_a2ui and send deleteSurface when completed, cancelled or superseded. User folding does not delete a surface; use any live-surface inventory supplied by the host.",
     ],
-    parameters: presentParameters,
+    parameters: schemas.present_a2ui,
     ...presentation(presentations.present_a2ui),
     async execute(toolCallId, params, signal) {
       try {
-        const result = await backend.present(params, context(toolCallId, signal));
+        const call = context(toolCallId, signal);
+        const messages = await wireMessages(params, "present", expressAdapter, call);
+        const result = await backend.present({ title: params.title, messages }, call);
         const issues = diagnostics(result);
         return response(
           {
@@ -168,11 +277,13 @@ export function registerA2uiTools(
     label: "Update A2UI",
     description:
       "Send ordered A2UI v1.0 updates to a live surface through the active backend, including deleteSurface.",
-    parameters: updateParameters,
+    parameters: schemas.update_a2ui,
     ...presentation(presentations.update_a2ui),
     async execute(toolCallId, params, signal) {
       try {
-        const result = await backend.update(params, context(toolCallId, signal));
+        const call = context(toolCallId, signal);
+        const messages = await wireMessages(params, "update", expressAdapter, call);
+        const result = await backend.update({ surfaceId: params.surfaceId, messages }, call);
         const issues = diagnostics(result);
         return response(
           {
@@ -197,15 +308,23 @@ export function registerA2uiTools(
     label: "List A2UI Catalogs",
     description:
       "List the active backend's A2UI catalogs, composition instructions and interaction availability, with either full component/function JSON Schemas or a compact name-and-prop index.",
-    parameters: catalogParameters,
+    parameters: schemas.list_a2ui_catalogs,
     ...presentation(presentations.list_a2ui_catalogs),
     async execute(toolCallId, params, signal) {
       try {
-        const result = await backend.listCatalogs(
-          { includeSchemas: params.includeSchemas === true },
-          context(toolCallId, signal),
+        const call = context(toolCallId, signal);
+        const result = await backend.listCatalogs({ includeSchemas: params.includeSchemas === true }, call);
+        const requested = "includeExpress" in params && params.includeExpress === true;
+        const expressInstructions = requested && expressAdapter ? await expressAdapter.instructions(call) : undefined;
+        call.signal?.throwIfAborted();
+        return response(
+          {
+            ...result,
+            inputFormats: expressAdapter ? ["json", "express"] : ["json"],
+            ...(expressInstructions !== undefined ? { expressInstructions } : {}),
+          },
+          { status: "listed", catalogIds: result.catalogs.map((catalog) => catalog.catalogId) },
         );
-        return response(result, { status: "listed", catalogIds: result.catalogs.map((catalog) => catalog.catalogId) });
       } catch (error) {
         return failure(error);
       }
@@ -234,10 +353,11 @@ export function registerA2uiTools(
 export function guardA2uiToolConflicts(pi: ExtensionAPI, ctx: ExtensionContext): void {
   let conflicts: string[];
   const names = new Set<string>(A2UI_TOOL_NAMES);
+  const owned = registeredSchemas.get(pi) ?? parameters;
   try {
     conflicts = (pi.getAllTools?.() ?? [])
       .filter((tool) => names.has(tool.name))
-      .filter((tool) => tool.parameters !== (parameters as Record<string, unknown>)[tool.name])
+      .filter((tool) => tool.parameters !== (owned as Record<string, unknown>)[tool.name])
       .map((tool) => tool.name);
   } catch {
     return;

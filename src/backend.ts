@@ -8,6 +8,19 @@ export interface A2uiCallContext {
   signal?: AbortSignal;
 }
 
+/** Optional inference adapter; backends still receive only standard wire messages. */
+export interface A2uiExpressAdapter {
+  compile(request: A2uiExpressRequest, context: A2uiCallContext): BackendResult<JsonValue[]>;
+  instructions(context: A2uiCallContext): BackendResult<string>;
+}
+
+export interface A2uiExpressRequest {
+  mode: "present" | "update";
+  surfaceId: string;
+  express: string;
+  catalogId?: string;
+}
+
 export interface A2uiInteraction {
   /** Host-defined backend identifier, e.g. tui, text, browser, or native. */
   renderer: string;
@@ -61,7 +74,8 @@ export interface A2uiCatalogListing extends A2uiInteraction {
 }
 
 /**
- * The four tools delegate only to this contract. A backend owns protocol/catalog
+ * The four tools delegate wire operations to this contract; an optional inference
+ * adapter compiles Express before these calls. A backend owns protocol/catalog
  * validation, surface lifecycle, persistence, and the authenticated return path
  * for user actions. No widget, registry implementation, or rendering environment
  * is prescribed here. Operations may be synchronous or asynchronous.

@@ -101,6 +101,13 @@ export class Session {
     return this.catalogs;
   }
 
+  /** Resolve inference against the live surface, including after session restoration. */
+  catalogForSurface(surfaceId: string): string {
+    const surface = this.surfaces.get(surfaceId);
+    if (!surface) throw new A2uiInputError("INTEGRITY_ERROR", `Unknown surface ${surfaceId}.`, { surfaceId });
+    return surface.catalogId;
+  }
+
   /** Change catalog selection only between live sessions, before restoration. */
   configure(registry: CatalogRegistry): void {
     if (this.surfaces.size)

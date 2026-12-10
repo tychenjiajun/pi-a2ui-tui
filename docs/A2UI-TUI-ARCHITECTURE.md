@@ -4,18 +4,26 @@
 
 ## 分层
 
-1. **渲染无关工具层**：`src/tools.ts` 的 `registerA2uiTools(pi, backend)` 定义同样四个工具，执行只依赖 `src/backend.ts` 的 `A2uiBackend`，不加载终端组件、目录或 Session。四个操作均支持同步/异步实现，传递工具调用 ID 与取消信号。`pi-a2ui-tui/tools` 是非终端宿主的入口。
+1. **渲染无关工具层**：`src/tools.ts` 的 `registerA2uiTools(pi, backend)` 定义同样四个工具，wire 操作只依赖 `src/backend.ts` 的 `A2uiBackend`，可选的第四个参数注入 `A2uiExpressAdapter`；工具层不加载终端组件、目录或 Session。四个操作均支持同步/异步实现，传递工具调用 ID 与取消信号。`pi-a2ui-tui/tools` 是非终端宿主的入口。
 2. **默认 Pi 终端宿主**：`index.ts` 仅导出 `src/tui.ts` 的默认安装器与 `createA2uiExtension`。`src/tui-backend.ts` 将通用 backend 操作连接到终端 Session；`src/tui-presentation.ts` 单独负责工具结果格式、卡片挂载、嵌套调用、焦点快捷键。会话恢复、回合上下文与业务 action 传输由终端宿主安装，不是通用工具层的隐含要求。
 3. **目录与配置**：`src/registry.ts` 为默认宿主的一个会话固定目录集合；`src/config.ts` 读取全局与可信项目 JSON 配置。校验、处理、发现、函数、快照和能力使用同一 registry。其它 backend 可使用自己的目录和传输实现，不必提供终端 widget。
 4. **渲染无关运行时**：`src/runtime.ts` 与 `src/processing.ts` 通过 SDK 的 `MessageProcessor`、`SurfaceModel`、`NodeResolver` 处理协议、状态、绑定、action 和快照，不导入 Pi/TUI。`pi-a2ui-tui/core` 可供其它 Node 宿主选用；`src/snapshot.ts` 保留带默认终端目录的兼容包装。
 5. **终端 surface adapter**：`src/surface.ts` 将运行时连接到 `src/renderer.ts`。widget 随目录组件 API 一起注册，按 SDK 已解析的 catalog 身份选择，不使用全局组件名表。实例以 `instanceId` 保留；更新时清理移除实例，隐藏但仍在树中的实例保留。
 6. **卡片宿主**：`src/card.ts` 管理内联卡片、分页、折叠；`src/session.ts` 管理 Pi 持久化与 TUI 焦点。默认宿主在非 TUI 模式只返回文本，并显式声明 `interactive: false`；没有浏览器/RPC 交互桥接。其它 backend 的 `renderer` 标识不局限于 tui/text，且自行管理输入通道和资源生命周期。
 
+## Express 与官方 SDK 复用
+
+`src/inference.ts` 是渲染无关的输入 adapter：官方 `@a2ui/agent` 的 `ExpressParser` 编译原始 Express，`ExpressPromptGenerator` 生成目录签名，`decompileExpress` 通过 SDK 将 wire 示例反编译。终端宿主默认启用；其它宿主通过 `registerA2uiTools(pi, backend, presentations, adapter)` 显式启用，否则保持 JSON-only。
+
+Express 与 `messages` 二选一，编译后均进入原有 wire 校验与运行时。每次只允许一个 surface；创建须给出 `surfaceId`，更新从存活 surface 获取原目录，配置重载按调用重新取 registry。更新中的 `root` 赋值不会变成创建；不允许切换目录或通过布局工具执行无 surface RPC。编译前检查源码字节与语法嵌套预算，编译后仍执行消息数、JSON 字节与深度限制；错误保留 SDK 修正提示及源码位置，不应用部分结果。
+
+目录中的标准类型不再维护 JSON 副本：`src/common-types.ts` 从 Core SDK 的 `V10_STANDARD_DEFS` 收集实际引用的传递闭包，返回独立副本供离线发现。默认的“必填属性在前”索引仍是 JSON 发现信息，Express 位置参数以官方生成签名为准。持久化始终存储 wire 状态；不增加独立 `RendererState` 镜像，不解析自由文本回复或自动开启流式执行。
+
 ## 组件目录
 
 每个终端组件 API 包含 schema 和 `widget` 实现定义；同一组 API 构建 SDK `Catalog`，用于发现、校验与 widget 选择。内置目录成员为：`Text`、`Markdown`、`Box`、`VStack`、`HStack`、`Spacer`、`Input`、`SelectList`、`SettingsList`、`Loader`、`Image`。
 
-被刻意排除的组件（`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`）没有终端等价物。未知组件渲染为 `⚠ unsupported component: X` 提示行，并出现在工具结果的 `warnings` 中，不会中断 surface。
+被刻意排除的组件（`Button`、`Card`、`Tabs`、`Modal`、`CheckBox`、`Slider`、`DateTimeInput`、`ChoicePicker`、`Icon`、`Video`、`AudioPlayer`、`Divider`）没有终端等价物。JSON 中的未知组件渲染为 `⚠ unsupported component: X` 提示行，并出现在工具结果的 `warnings` 中，不会中断 surface；Express 会在编译阶段拒绝所选目录未声明的组件。
 
 `createSurface.catalogId` 缺省时注入 registry 配置的默认目录；也可选择任意已注册目录。未注册目录（默认包括 A2UI Basic Catalog）返回 `UNSUPPORTED_CATALOG`。全局配置位于 `<getAgentDir()>/a2ui/config.json`，可信项目配置位于 `.pi/a2ui/config.json`。JSON 目录通过 SDK `Catalog.fromJson` 加载，只映射已安装 widget，不导入可执行文件。新控件与函数经 Pi 的可信扩展加载器提供。
 

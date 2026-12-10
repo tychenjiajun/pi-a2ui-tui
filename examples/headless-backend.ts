@@ -2,7 +2,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Catalog, spec } from "@a2ui/web_core/catalog";
 import { DynamicStringSchema } from "@a2ui/web_core/v1_0";
 import { ResolvedBinding } from "@a2ui/web_core/resolution";
-import { z } from "zod";
 // Installed hosts use pi-a2ui-tui/tools and pi-a2ui-tui/core instead.
 import {
   registerA2uiTools,
@@ -23,6 +22,8 @@ import {
   updateMessages,
   callRendererFunction,
   getValue,
+  createExpressAdapter,
+  z,
   type JsonValue,
 } from "../src/core.js";
 
@@ -122,7 +123,7 @@ export class LabelBackend implements A2uiBackend {
 // persistence or interactive transport; it demonstrates tool/backend separation.
 export default function headlessHost(pi: ExtensionAPI): void {
   const backend = new LabelBackend();
-  registerA2uiTools(pi, backend);
+  registerA2uiTools(pi, backend, {}, createExpressAdapter({ registry: backend.registry }));
   pi.on("session_start", (_event, ctx) => {
     backend.dispose();
     guardA2uiToolConflicts(pi, ctx);

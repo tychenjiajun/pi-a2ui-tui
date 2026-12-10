@@ -184,6 +184,60 @@ test("real codemode calls mount an editable inline card without invoking the too
   assert.equal(f.cards().length, 1);
 });
 
+test("real Pi codemode accepts Express, preserves local edits across root updates and restores wire snapshots", async (t) => {
+  const f = await fixture(t);
+  const result = await f.run(
+    `text(await tools.present_a2ui(${JSON.stringify({
+      title: "Express form",
+      surfaceId: "express-codemode",
+      express: '$/name="Ada"\nroot=Input(value=$/name, label="Name", checks=[?required])',
+    })}));`,
+  );
+  assert.notEqual(result.isError, true, JSON.stringify(result.content));
+  assert.match(JSON.stringify(result.content), /displayed/);
+  assert.equal(f.cards().length, 1);
+  const entry = f.cards()[0]!;
+  assert.ok(entry.type === "custom");
+  const render = f.session.extensionRunner.getEntryRenderer(CARD_ENTRY)!;
+  const card = render(entry, renderOptions, plainTheme);
+  assert.ok(card instanceof InlineSurfaceCard);
+  assert.match(plainBlock(card.render(48).join("\n")), /Ada/);
+  const shortcut = f.session.extensionRunner.getShortcuts({}).get("ctrl+alt+a")!;
+  await shortcut.handler(f.session.extensionRunner.createContext());
+  f.focused()!.handleInput?.("Z");
+  const edited = card.surface()!.dataModel.get("/name");
+  assert.match(String(edited), /Z/);
+  const updated = await f.run(
+    `text(await tools.update_a2ui(${JSON.stringify({
+      surfaceId: "express-codemode",
+      express: 'root=Input(value=$/name, label="Updated")',
+    })}));`,
+  );
+  assert.match(JSON.stringify(updated.content), /applied/);
+  assert.equal(card.surface()!.dataModel.get("/name"), edited);
+  await f.session.extensionRunner.emit({ type: "session_tree", newLeafId: f.manager.getLeafId(), oldLeafId: null });
+  const restored = render(entry, renderOptions, plainTheme);
+  assert.ok(restored instanceof InlineSurfaceCard);
+  assert.equal(restored.surface()!.dataModel.get("/name"), edited);
+  assert.match(plainBlock(restored.render(48).join("\n")), /Updated/);
+  const deleted = await f.run(
+    `text(await tools.update_a2ui({surfaceId:"express-codemode", express:'deleteSurface("express-codemode")'}));`,
+  );
+  assert.match(JSON.stringify(deleted.content), /deleted/);
+});
+
+test("the documented Express example compiles and mounts through real codemode", async (t) => {
+  const f = await fixture(t);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const section = readme.split("## Express input")[1]!;
+  const block = section.match(/```js\n([\s\S]*?)\n```/);
+  assert.ok(block, "the Express instructions include an executable codemode example");
+  const result = await f.run(block[1]!);
+  assert.notEqual(result.isError, true, JSON.stringify(result.content));
+  assert.match(JSON.stringify(result.content), /displayed/);
+  assert.equal(f.cards().length, 1);
+});
+
 test("the documented construction recipe builds and mounts a question through real codemode", async (t) => {
   const f = await fixture(t);
   const reference = readFileSync(new URL("../skills/a2ui/references/ask-user-patterns.md", import.meta.url), "utf8");

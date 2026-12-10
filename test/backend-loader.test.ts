@@ -91,6 +91,14 @@ test("a non-terminal host loads through real Pi/jiti and executes the unchanged 
     ],
   });
   assert.equal(updated.text, "Updated");
+  assert.deepEqual(catalogs.inputFormats, ["json", "express"]);
+  const expression = await run("present_a2ui", {
+    title: "Express label",
+    surfaceId: "express-label",
+    express: 'root=Label("Compiled without terminal widgets")',
+  });
+  assert.equal(expression.text, "Compiled without terminal widgets");
+  assert.equal(expression.renderer, "headless-label");
   const called = await run("call_a2ui_renderer", {
     message: {
       version: "1.0",

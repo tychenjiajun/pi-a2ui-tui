@@ -6,6 +6,8 @@ The agent draws the surface and keeps talking. The surface stays live across tur
 
 ## Install
 
+Requires Node.js **22.19.0+** and Pi **1.9.0+**. Development uses pnpm **12.28.0** (pinned in `package.json`).
+
 ```bash
 pi install ./pi-a2ui-tui   # from this repo checkout
 ```
@@ -34,11 +36,42 @@ Let me add optional constraints and wait for my decision before changing files.
 
 See [question patterns](skills/a2ui/references/ask-user-patterns.md) for download preferences, scope clarification and publish/review/cancel approval. The runnable [ask-user example](examples/ask-user.json) targets this extension's terminal catalog; it is not a universal A2UI payload.
 
-For complex tool parameters, prefer codemode when available: parse a matching example or assemble small reusable objects, rather than hand-writing one giant nested literal. `messages` must be an array of message objects, not stringified JSON. Small direct calls remain supported. The [construction recipe](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) is exercised by the real-codemode integration tests.
+For nested layouts, use Express when discovery advertises it. For complex JSON parameters, prefer codemode when available: parse a matching example or assemble small reusable objects. `messages` must be an array of message objects, not stringified JSON. Small direct calls remain supported. The [construction recipe](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) is exercised by the real-codemode integration tests.
+
+## Express input
+
+The terminal host accepts both wire JSON and [A2UI Express](https://a2ui.org/concepts/inference-formats/), compiled by the official `@a2ui/agent` SDK. Discovery reports `inputFormats`; request `list_a2ui_catalogs({ includeExpress: true })` for catalog-derived Express signatures and instructions. The default required-first index is a JSON discovery aid, **not** the positional Express contract. Keyword arguments avoid order ambiguity.
+
+For example, through codemode:
+
+```js
+text(
+  await tools.present_a2ui({
+    title: "Confirm your name",
+    surfaceId: "name-confirm",
+    express: `
+$/name = ""
+root = VStack([
+  Input(value=$/name, label="Name", checks=[?required],
+        submit=Event("confirm", {name: $/name})),
+  Text("Cancel", action=Event("cancel"))
+])`,
+  }),
+);
+```
+
+Use `update_a2ui({ surfaceId: "name-confirm", express: '$/name="Ada"' })` to update data, assign `root` to change the existing layout, or send `express: 'deleteSurface("name-confirm")'` to delete it. Rendering or prefilling is still not a submitted answer.
+
+- Supply exactly one of `messages` or `express`. Express is a raw source string, without `<a2ui>` tags or Markdown fences.
+- Express creation requires `surfaceId`; optional `catalogId` selects one registered catalog. Updates automatically use the live surface's catalog and cannot switch it.
+- Each call targets one surface. The tool supplies surface/update context; omit `surface(...)` headers. Surface-less RPC still uses `call_a2ui_renderer`.
+- Source and compiled output are bounded: 64 KiB UTF-8, source/JSON nesting 32, and at most 128 compiled messages. Strings and comments do not count toward source nesting.
+- Compilation errors return `INVALID_EXPRESS`, `path: "#/express"`, and SDK `help`, `line` (one-based) and `column` (zero-based) when available. Failed compilation never applies partial output.
+- Only standard wire messages are persisted. `decompileExpress` from `pi-a2ui-tui/core` converts wire examples back into raw Express; see the [adapter API](docs/EXTENDING.md#express-adapter).
 
 ## The catalog
 
-By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider catalogs are listed alongside it. Without `includeSchemas` a catalog is a compact index of component and function names with their props, which keeps discovery cheap; pass `includeSchemas: true` for the full JSON Schemas. The built-in catalog contains:
+By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider catalogs are listed alongside it. Without `includeSchemas` a catalog is an index of one-line signatures — `Input(value, @checks?, label?, placeholder?, prompt?, submit?)` — plus a description and the component's `allowedParents`/`allowedChildren`, the compact constructor form an A2UI skill generator advertises instead of a JSON Schema. Pass `includeSchemas: true` for the catalog-shaped document: the full JSON Schemas, the `x-props` name index per component, `$schema`, and the standard-type definitions the catalog references derived from the Core SDK and bundled into `$defs`. Component references keep the protocol's canonical `common_types.json#/$defs/...` form, so a reader resolves one by dropping the document name and looking the type up in `$defs` — nothing needs fetching. The built-in catalog contains:
 
 | Component           | pi-tui              | Notes                                                                                                       |
 | ------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -53,7 +86,7 @@ By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider cat
 | `Loader`            | `Loader`            | animated `message` (static text outside the TUI)                                                            |
 | `Image`             | `Image`             | `data:` URI or absolute local path; Kitty/iTerm2 only                                                       |
 
-The built-in catalog deliberately has **no** `Button`, `Card`, `Tabs`, `Modal`, `CheckBox`, `Slider`, `DateTimeInput`, `ChoicePicker`, `Icon`, `Video`, `AudioPlayer` or `Divider`. pi-tui has no such primitive, and pretending otherwise would be a fake UI. A surface using an unknown component renders a visible `⚠ unsupported component: X` line and reports the name in the tool result instead of failing.
+The built-in catalog deliberately has **no** `Button`, `Card`, `Tabs`, `Modal`, `CheckBox`, `Slider`, `DateTimeInput`, `ChoicePicker`, `Icon`, `Video`, `AudioPlayer` or `Divider`. pi-tui has no such primitive, and pretending otherwise would be a fake UI. A JSON surface using an unknown component renders a visible `⚠ unsupported component: X` line and reports the name in the tool result instead of failing. Express rejects names absent from its selected catalog at compilation.
 
 This is an A2UI **protocol client with a Pi-specific catalog**, not an implementation of the A2UI Basic Catalog. A `createSurface` may select any registered catalog; unregistered catalog IDs are rejected with an actionable error.
 
@@ -67,7 +100,7 @@ See the [extension guide](docs/EXTENDING.md), [JSON configuration example](examp
 
 ## Protocol conformance (v1.0)
 
-The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/package/@a2ui/web_core) Core SDK; this extension adds transport, surface lifecycle and the terminal renderer. Protocol mechanics are not re-implemented:
+The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/package/@a2ui/web_core) Core SDK; this extension adds transport, surface lifecycle and the terminal renderer. Express compilation, signature generation and decompilation use the official [`@a2ui/agent`](https://www.npmjs.com/package/@a2ui/agent) Agent SDK; protocol mechanics are not re-implemented:
 
 - **Envelopes** — `createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`, `callRendererFunction`, `agentFunctionResponse`, all validated by the SDK's v1.0 schemas. Progressive rendering buffers components until `root` arrives; a surface reports `Waiting for the surface root…` until then.
 - **Data binding** — JSON Pointers, relative paths in collection scopes, `@index`, `${…}` interpolation (`formatString`), protocol type conversion, two-way input writes that create missing paths, and upsert/`null`-delete `updateDataModel` semantics.

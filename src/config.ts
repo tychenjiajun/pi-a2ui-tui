@@ -12,7 +12,7 @@ const EntrySchema = z
   .object({
     file: z.string().min(1),
     extends: z.string().default(TUI_CATALOG_ID),
-    widgets: z.record(z.string()).default({}),
+    widgets: z.record(z.string(), z.string()).default({}),
     replace: z.boolean().default(false),
   })
   .strict();

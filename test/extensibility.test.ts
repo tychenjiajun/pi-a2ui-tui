@@ -4,7 +4,7 @@ import test from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text, type TUI } from "@earendil-works/pi-tui";
 import { Catalog, spec } from "@a2ui/web_core/catalog";
-import { z } from "zod";
+import { z } from "../src/api.js";
 import { DynamicStringSchema } from "@a2ui/web_core/v1_0";
 import { createA2uiExtension } from "../index.js";
 import { CatalogRegistry } from "../src/registry.js";

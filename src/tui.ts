@@ -7,6 +7,7 @@ import { CatalogRegistry, type RuntimeCatalog } from "./registry.js";
 import { loadConfiguration } from "./config.js";
 import { validateTuiCatalog } from "./provider.js";
 import { rendererCapabilities } from "./processing.js";
+import { createExpressAdapter } from "./inference.js";
 import { errorMessage } from "./protocol.js";
 import { registerA2uiTools, guardA2uiToolConflicts } from "./tools.js";
 import { TuiBackend } from "./tui-backend.js";
@@ -35,7 +36,15 @@ export function a2uiTui(pi: ExtensionAPI, options: A2uiExtensionOptions = {}): v
   );
   const session = new Session(pi, initialRegistry);
   const backend = new TuiBackend(session);
-  registerA2uiTools(pi, backend, installTuiPresentation(pi, session));
+  registerA2uiTools(
+    pi,
+    backend,
+    installTuiPresentation(pi, session),
+    createExpressAdapter({
+      registry: () => session.registry,
+      catalogForSurface: (surfaceId) => session.catalogForSurface(surfaceId),
+    }),
+  );
 
   pi.on("before_agent_start", (event) => {
     if (backend.unavailable) return;

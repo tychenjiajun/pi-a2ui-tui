@@ -6,20 +6,22 @@ import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-age
 import { Check } from "typebox/value";
 import {
   registerA2uiTools,
+  guardA2uiToolConflicts,
   A2UI_TOOL_NAMES,
   type A2uiBackend,
   type A2uiToolDetails,
   type A2uiCallContext,
+  type A2uiExpressAdapter,
   type A2uiToolPresentations,
 } from "pi-a2ui-tui/tools";
-import { A2uiInputError } from "pi-a2ui-tui/core";
+import { A2uiInputError, createExpressAdapter } from "pi-a2ui-tui/core";
 import { LabelBackend } from "../examples/headless-backend.js";
 
-function fixture(backend: A2uiBackend, presentation?: A2uiToolPresentations) {
+function fixture(backend: A2uiBackend, presentation?: A2uiToolPresentations, express?: A2uiExpressAdapter) {
   const tools = new Map<string, ToolDefinition>();
   // Deliberately no UI, shortcuts, session manager, event hooks or terminal host.
   const pi = { registerTool: (tool: ToolDefinition) => tools.set(tool.name, tool) } as unknown as ExtensionAPI;
-  registerA2uiTools(pi, backend, presentation);
+  registerA2uiTools(pi, backend, presentation, express);
   return {
     tools,
     async run(name: string, params: unknown, signal?: AbortSignal, id = "call-1") {
@@ -98,6 +100,93 @@ test("all four tools execute through a non-terminal runtime backend with no term
   });
   assert.equal(missing.body.status, "error");
   assert.equal(missing.body.code, "INTEGRITY_ERROR");
+});
+
+test("headless hosts opt into Express while JSON-only hosts retain their original schemas", async (t) => {
+  const backend = new LabelBackend();
+  t.after(() => backend.dispose());
+  const json = fixture(backend);
+  assert.deepEqual((await json.run("list_a2ui_catalogs", {})).body.inputFormats, ["json"]);
+  assert.equal(
+    Check(json.tools.get("present_a2ui")!.parameters, {
+      title: "Unsupported",
+      surfaceId: "unsupported",
+      express: 'root=Label("Hello")',
+    }),
+    false,
+  );
+  assert.equal(
+    (await json.run("present_a2ui", { title: "Unsupported", surfaceId: "unsupported", express: 'root=Label("Hello")' }))
+      .body.code,
+    "UNSUPPORTED_A2UI",
+  );
+  const enabled = fixture(backend, undefined, createExpressAdapter({ registry: backend.registry }));
+  const discovery = await enabled.run("list_a2ui_catalogs", { includeExpress: true });
+  assert.match(discovery.body.expressInstructions, /• Label\(text\)/);
+  const presented = await enabled.run("present_a2ui", {
+    title: "Headless",
+    surfaceId: "headless",
+    express: '$/text="Compiled"\nroot=Label($/text)',
+  });
+  assert.equal(presented.body.renderer, "headless-label");
+  assert.equal(presented.body.text, "Compiled");
+  const updated = await enabled.run("update_a2ui", { surfaceId: "headless", express: '$/text="Changed"' });
+  assert.equal(updated.body.text, "Changed");
+});
+
+test("cancellation after an asynchronous adapter completes does not mutate the backend", async (t) => {
+  const backend = new LabelBackend();
+  t.after(() => backend.dispose());
+  const real = createExpressAdapter({ registry: backend.registry });
+  let started!: () => void;
+  let resume!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const wait = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const adapter: A2uiExpressAdapter = {
+    instructions: (context) => real.instructions(context),
+    async compile(request, context) {
+      const compiled = await real.compile(request, context);
+      started();
+      await wait;
+      return compiled;
+    },
+  };
+  const controller = new AbortController();
+  const request = { title: "Cancellation", surfaceId: "cancelled", express: 'root=Label("Hello")' };
+  const pending = fixture(backend, undefined, adapter).run("present_a2ui", request, controller.signal);
+  await ready;
+  controller.abort();
+  resume();
+  assert.equal((await pending).body.status, "error");
+  const retried = await fixture(backend, undefined, real).run("present_a2ui", request);
+  assert.equal(retried.body.status, "displayed", "cancelled compilation must not reserve a surface");
+});
+
+test("conflict detection distinguishes an Express owner from a JSON-only registration", (t) => {
+  const backend = new LabelBackend();
+  t.after(() => backend.dispose());
+  const registered = new Map<string, ToolDefinition>();
+  const notices: string[] = [];
+  let active = ["read", ...A2UI_TOOL_NAMES];
+  const api = () =>
+    ({
+      registerTool: (tool: ToolDefinition) => registered.set(tool.name, tool),
+      getAllTools: () => [...registered.values()],
+      getActiveTools: () => active,
+      setActiveTools: (names: string[]) => {
+        active = names;
+      },
+    }) as unknown as ExtensionAPI;
+  const first = api();
+  registerA2uiTools(first, backend, {}, createExpressAdapter({ registry: backend.registry }));
+  registerA2uiTools(api(), backend);
+  guardA2uiToolConflicts(first, { ui: { notify: (message: string) => notices.push(message) } } as never);
+  assert.equal(notices.length, 1);
+  assert.deepEqual(active, ["read"]);
 });
 
 test("async backends receive tool IDs and cancellation signals, with host metadata kept out of content", async () => {

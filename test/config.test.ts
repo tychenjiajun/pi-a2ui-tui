@@ -106,6 +106,15 @@ test("global JSON catalogs supply schemas, bindings, default selection and primi
   assert.ok((registry.definitions(true)[1] as any).components.Notice);
 });
 
+test("widget mappings reject non-string values and non-record inputs", (t) => {
+  const f = fixture(t);
+  f.write(join(f.global, "notice.json"), document("urn:test:widget-mapping"));
+  for (const widgets of [{ Notice: 123 }, { Notice: null }, ["Text"], "Text"]) {
+    f.write(join(f.global, "config.json"), { catalogs: [entry("notice.json", { widgets })] });
+    assert.throws(() => f.load(), /Invalid A2UI configuration/);
+  }
+});
+
 test("project configuration is ignored unless project trust is active", (t) => {
   const f = fixture(t);
   f.write(join(f.project, "config.json"), { invalid: "Do not read me" });
@@ -228,5 +237,13 @@ test("the Pi lifecycle loads trusted project config before restore and fails clo
   f.write(join(f.project, "config.json"), config);
   start();
   assert.equal((await list()).defaultCatalogId, id);
+  const express = await tools.get("present_a2ui").execute("reloaded-express", {
+    title: "Reloaded",
+    surfaceId: "reloaded",
+    express: 'root=Notice("Fresh catalog")',
+  });
+  const body = JSON.parse(express.content[0].text);
+  assert.equal(body.status, "displayed", JSON.stringify(body));
+  assert.match(body.text, /Fresh catalog/);
   handlers.get("session_shutdown")();
 });

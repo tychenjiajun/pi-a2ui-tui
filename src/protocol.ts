@@ -72,12 +72,19 @@ export interface A2uiErrorContext {
   path?: string;
   surfaceId?: string;
   functionCallId?: string;
+  /** Express source line (one-based) and SDK column (zero-based). */
+  line?: number;
+  column?: number;
+  help?: string;
 }
 
 export class A2uiInputError extends Error {
   readonly path?: string;
   readonly surfaceId?: string;
   readonly functionCallId?: string;
+  readonly line?: number;
+  readonly column?: number;
+  readonly help?: string;
 
   constructor(
     readonly code: string,
@@ -89,6 +96,9 @@ export class A2uiInputError extends Error {
     this.path = context.path;
     this.surfaceId = context.surfaceId;
     this.functionCallId = context.functionCallId;
+    this.line = context.line;
+    this.column = context.column;
+    this.help = context.help;
   }
 }
 

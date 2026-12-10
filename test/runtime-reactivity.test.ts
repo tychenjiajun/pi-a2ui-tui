@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Catalog, spec } from "@a2ui/web_core/catalog";
 import { DynamicStringSchema } from "@a2ui/web_core/v1_0";
-import { z } from "zod";
-import { CatalogRegistry, SurfaceRuntime, getValue } from "pi-a2ui-tui/core";
+import { CatalogRegistry, SurfaceRuntime, getValue, z } from "pi-a2ui-tui/core";
 import { asString } from "pi-a2ui-tui/api";
 
 const label = { name: "Label", schema: spec(z.object({ text: DynamicStringSchema }).strict(), { mixins: [] }) };
