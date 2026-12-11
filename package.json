@@ -1,15 +1,28 @@
 {
   "name": "pi-a2ui-tui",
   "version": "0.1.0",
-  "description": "Extensible A2UI v1.0 catalogs and trusted custom components rendered natively inside the Pi terminal, with renderer-neutral tools and runtime.",
+  "description": "Pi extension for A2UI v1.0 in the terminal. Render keyboard-accessible forms, approval cards, and read-only dashboards from A2UI JSON or Express. No browser required.",
   "keywords": [
     "a2ui",
+    "a2ui-express",
     "generative-ui",
+    "pi-coding-agent",
     "pi-extension",
     "pi-package",
+    "pi-skill",
+    "terminal-ui",
     "tui"
   ],
+  "author": "Jiajun Chen",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tychenjiajun/pi-a2ui-tui.git"
+  },
+  "homepage": "https://pi.dev/packages/pi-a2ui-tui",
+  "bugs": {
+    "url": "https://github.com/tychenjiajun/pi-a2ui-tui/issues"
+  },
   "files": [
     "index.ts",
     "src/",
@@ -55,9 +68,9 @@
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.9.0",
-    "@earendil-works/pi-tui": "^1.9.0",
-    "typebox": "^1.4.8"
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
   },
   "engines": {
     "node": ">=22.19.0"
@@ -69,6 +82,8 @@
     ],
     "skills": [
       "./skills"
-    ]
+    ],
+    "image": "https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/preview.png",
+    "video": "https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/demo.mp4"
   }
 }

@@ -1,22 +1,40 @@
-# pi-a2ui-tui
+# pi-a2ui-tui — Pi 编程助手的 A2UI 终端扩展
 
-[A2UI](https://a2ui.org/) v1.0 的中文说明见下。English: [README.md](README.md)。
+**pi-a2ui-tui** 是一个 Pi 扩展，可以在终端直接渲染 [A2UI v1.0](https://a2ui.org/) 表单、审批卡片和只读状态面板，无需浏览器。
 
-在 Pi 终端里用 pi-tui 内置组件或可信插件组件渲染 A2UI surface：**没有浏览器、没有 Chromium，也不执行 Agent 提供的代码**。用户可以扩展目录与控件；surface 仍是纯 JSON，跨回合存活，用户操作通过 follow-up 消息回到 agent。另提供与渲染器无关的运行时，便于其它宿主集成。
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/LICENSE)
+[![npm version](https://img.shields.io/npm/v/pi-a2ui-tui)](https://www.npmjs.com/package/pi-a2ui-tui)
+[![npm downloads](https://img.shields.io/npm/dm/pi-a2ui-tui)](https://www.npmjs.com/package/pi-a2ui-tui)
+[![Pi extension](https://img.shields.io/badge/Pi-extension-7c3aed)](https://pi.dev/docs/latest/packages)
+[![Pi package](https://img.shields.io/badge/Pi-package-7c3aed)](https://pi.dev/docs/latest/packages)
 
-## 安装
+[English](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/README.md) · [Pi 扩展市场](https://pi.dev/packages/pi-a2ui-tui) · [Pi 包文档](https://pi.dev/docs/latest/packages) · [报告问题](https://github.com/tychenjiajun/pi-a2ui-tui/issues)
 
-需要 Node.js **22.19.0+** 和 Pi **1.9.0+**。开发使用 pnpm **12.28.0**（已在 `package.json` 中固定）。
+## 安装 Pi A2UI 扩展
+
+目前可以从 GitHub 安装：
 
 ```bash
-pi install pi-a2ui-tui
+pi install git:github.com/tychenjiajun/pi-a2ui-tui
 ```
+
+首次发布到 npm 后，可使用 `pi install npm:pi-a2ui-tui`。
+
+需要 Node.js **22.19.0+** 和 Pi **1.9.0+**。如需试用本地检出的源码，在项目根目录执行 `pnpm install` 和 `pi -e ./index.ts`（开发使用 pnpm **12.28.0**）。
+
+![pi-a2ui-tui：Pi 终端原生渲染 A2UI 表单和只读卡片](https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/preview.png)
+
+## 演示：从聊天提问到可交互的终端表单
+
+**使用前：**Agent 询问名字和杯型，你需要在聊天里输入答案。**使用后：**用键盘填写咖啡订单表单，选择 **Place order** 发送结果；独立的物流状态卡片可更新，不会抢占表单焦点。
+
+![演示动画：纯文本咖啡订单提问、A2UI 表单和只读物流状态](https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/demo.gif)
 
 本扩展沿用协议工具名（`present_a2ui`、`update_a2ui`、`list_a2ui_catalogs`、`call_a2ui_renderer`）。若已有另一个 A2UI 扩展注册了同名工具，本扩展会关闭自己的工具并提示，而不是静默覆盖。
 
 ## 可选的用户决策技能
 
-包内附带与渲染方式无关的 [a2ui 技能](skills/a2ui/SKILL.md)：当 Agent 需要用户输入、选择、澄清或批准后才能继续时，使用异步的 `ask_user` 式交互，即使用户没有明确要求 UI。普通回答、解释和进度报告仍使用文本。技能先发现活动目录，不假定终端组件或宿主 metadata。
+包内附带与渲染方式无关的 [a2ui 技能](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/skills/a2ui/SKILL.md)：当 Agent 需要用户输入、选择、澄清或批准后才能继续时，使用异步的 `ask_user` 式交互，即使用户没有明确要求 UI。普通回答、解释和进度报告仍使用文本。技能先发现活动目录，不假定终端组件或宿主 metadata。
 
 呈现 UI 不等于用户回答：Agent 必须等到实际提交的决策后才能执行依赖该答案的工作，默认选中项也不代表同意。不加载技能也能使用工具 schema、关键工具指引和实时目录。
 
@@ -33,11 +51,11 @@ pi -e ./index.ts --skill ./skills/a2ui
 让我补充可选约束；等我实际提交决策后再修改文件。
 ```
 
-[提问模式](skills/a2ui/references/ask-user-patterns.md) 包含下载偏好、实现范围澄清和发布/审阅/取消审批。[ask-user 示例](examples/ask-user.json) 是本扩展终端目录的可运行参考，不是通用 A2UI payload。
+[提问模式](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/skills/a2ui/references/ask-user-patterns.md) 包含下载偏好、实现范围澄清和发布/审阅/取消审批。[ask-user 示例](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/ask-user.json) 是本扩展终端目录的可运行参考，不是通用 A2UI payload。
 
-嵌套布局可优先使用宿主声明支持的 Express；复杂 JSON 参数优先通过可用的 codemode 构造：解析匹配目录的示例，或组合小型、可复用对象。`messages` 必须是消息对象数组，不能是 JSON 字符串。简单的直接调用仍然支持。[参数构造示例](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) 已纳入真实 codemode 集成测试。
+嵌套布局可优先使用宿主声明支持的 Express；复杂 JSON 参数优先通过可用的 codemode 构造：解析匹配目录的示例，或组合小型、可复用对象。`messages` 必须是消息对象数组，不能是 JSON 字符串。简单的直接调用仍然支持。[参数构造示例](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) 已纳入真实 codemode 集成测试。
 
-## Express 输入
+## A2UI Express 与 JSON 输入
 
 终端宿主同时支持 wire JSON 与 [A2UI Express](https://a2ui.org/concepts/inference-formats/)，由官方 `@a2ui/agent` SDK 编译。发现结果的 `inputFormats` 声明可用格式；调用 `list_a2ui_catalogs({ includeExpress: true })` 获取目录生成的 Express 签名与指引。默认“必填项在前”的索引仅用于 JSON 发现，**不是** Express 的位置参数约定；推荐按名称传参。
 
@@ -66,9 +84,9 @@ root = VStack([
 - 每次调用只操作一个 surface；工具提供目标与更新上下文，无需写 `surface(...)`。无 surface 的 RPC 仍使用 `call_a2ui_renderer`。
 - 源码与编译结果受限：64 KiB UTF-8、源码/JSON 嵌套深度 32、最多 128 条编译消息；字符串与注释不计入源码嵌套深度。
 - 编译错误返回 `INVALID_EXPRESS`、`path: "#/express"`，以及 SDK 提供的 `help`、`line`（从 1 起）和 `column`（从 0 起）。编译失败不应用任何部分结果。
-- 持久化始终使用标准 wire 消息；`pi-a2ui-tui/core` 的 `decompileExpress` 可将消息反编译为原始 Express。详见[adapter API](docs/EXTENDING.md#express-adapter)。
+- 持久化始终使用标准 wire 消息；`pi-a2ui-tui/core` 的 `decompileExpress` 可将消息反编译为原始 Express。详见[adapter API](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/docs/EXTENDING.md#express-adapter)。
 
-## 目录
+## A2UI 终端组件目录
 
 默认提供 `urn:pi:a2ui:tui:v1`；`list_a2ui_catalogs` 同时列出用户或插件注册的目录。不传 `includeSchemas` 时目录给出每个组件/函数的一行签名（必填项在前、可选项带 `?`）与说明，也就是 A2UI skill 生成器提供给模型的形式，便于廉价发现；需要完整 JSON Schema 时传 `includeSchemas: true`，返回符合 Catalog 结构的文档：完整 JSON Schema、每个组件的 `x-props` 名称索引、`$schema`，以及从 Core SDK 派生并将目录引用到的标准类型定义并入 `$defs`。组件仍使用协议规定的 `common_types.json#/$defs/...` 引用形式，读取时去掉文档名后到 `$defs` 中查找即可，无需联网。内置目录包含：
 
@@ -95,7 +113,7 @@ root = VStack([
 - **新控件实现**：在普通可信 Pi 扩展中，使用 `pi-a2ui-tui/api` 的 `defineTuiCatalog` 和 `createA2uiExtension`。加载该 provider 时不要再同时加载默认扩展，四个 A2UI 工具只保留一个所有者。
 - **其它宿主**：`pi-a2ui-tui/tools` 的 `registerA2uiTools(pi, backend)` 可将同样四个工具连接到任意 `A2uiBackend`，不加载终端控件；`pi-a2ui-tui/core` 提供可选的渲染无关 Node 运行时。浏览器或桌面宿主仍需自己的 adapter 与通信桥接。
 
-详见[扩展指南](docs/EXTENDING.md)、[JSON 配置示例](examples/custom-catalog-config/config.json)、[可运行 Gauge 插件](examples/custom-catalog.ts)和[独立 headless 后端](examples/headless-backend.ts)。
+详见[扩展指南](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/docs/EXTENDING.md)、[JSON 配置示例](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/custom-catalog-config/config.json)、[可运行 Gauge 插件](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/custom-catalog.ts)和[独立 headless 后端](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/headless-backend.ts)。
 
 ## 协议一致性（v1.0）
 
@@ -112,7 +130,7 @@ root = VStack([
 
 目录兼容性以注册结果为准：不假定实现 A2UI Basic Catalog。
 
-## 交互
+## 键盘操作与焦点
 
 每个 surface 是一张聊天记录内的交互卡片。卡片底部有低对比度、自动换行的操作提示：未聚焦时说明如何聚焦，聚焦后显示当前控件的按键（包括 Input 的 Enter 是否绑定提交）。提示区不占用正文分页行数。
 
@@ -162,6 +180,28 @@ examples/coffee-order.json，把整个对象传给 tools.present_a2ui。
 
 `Image` 只接受 `data:` URI 和不超过 5 MB 的本地绝对路径图片，不抓取远程 URL、也不读取更大的文件（显示为 `[image: alt]`）。`openUrl` 不打开任何东西，只把 URL 作为通知显示。所有文本渲染前都会清除 ANSI、双向及其他控制字符。surface 是纯 JSON，不执行任何脚本。
 
+## 常见问题
+
+### Pi 能不依赖浏览器渲染 A2UI 吗？
+
+可以。扩展通过 `pi-tui` 原生渲染，不启动 Chromium，也不执行 Agent 提供的 JavaScript。输入支持 A2UI v1.0 wire JSON 和 A2UI Express。
+
+### Pi 的 A2UI 卡片可以只展示、没有操作吗？
+
+可以。[物流状态示例](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/shipping-status.json) 通过数据绑定展示和更新物流信息，不需要按钮或操作。卡片保持可见，但不会抢占交互表单的焦点。
+
+### 在 Pi 里怎样用键盘聚焦 A2UI 表单？
+
+按 **Ctrl+Alt+A**（macOS 为 **Ctrl+Option+A**）聚焦最新且包含可见控件的卡片，使用 **Tab** 和 **Shift+Tab** 在控件间移动。按 **Esc** 返回输入框。没有控件时，快捷键会打开最新卡片，供阅读和翻页。
+
+### 能直接运行网页端 Basic Catalog 的示例吗？
+
+不一定。A2UI 定义消息格式，各个渲染器实现自己的组件目录。请使用本扩展的终端目录或可信自定义目录，移植示例时应替换不支持的网页控件。
+
+### Pi A2UI 扩展支持 print、JSON 或 RPC 模式吗？
+
+这些模式返回纯文本渲染结果，不接收用户操作。交互表单和审批需要 Pi TUI 模式，或者额外的渲染器与操作桥接。
+
 ## 开发
 
 ```bash
@@ -171,8 +211,8 @@ pnpm typecheck
 pnpm lint
 ```
 
-更多：[docs/A2UI-TUI-ARCHITECTURE.md](docs/A2UI-TUI-ARCHITECTURE.md)、[examples](examples)、[skills/a2ui](skills/a2ui)。
+更多：[docs/A2UI-TUI-ARCHITECTURE.md](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/docs/A2UI-TUI-ARCHITECTURE.md)、[examples](https://github.com/tychenjiajun/pi-a2ui-tui/tree/main/examples)、[skills/a2ui](https://github.com/tychenjiajun/pi-a2ui-tui/tree/main/skills/a2ui)。
 
 ## 许可
 
-MIT。A2UI 协议依赖见 [NOTICE](NOTICE)。
+MIT。A2UI 协议依赖见 [NOTICE](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/NOTICE)。

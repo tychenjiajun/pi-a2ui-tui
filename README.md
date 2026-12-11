@@ -1,22 +1,40 @@
-# pi-a2ui-tui
+# pi-a2ui-tui — A2UI for the Pi coding agent
 
-Render [A2UI](https://a2ui.org/) v1.0 surfaces **inside the Pi terminal** using built-in or trusted custom pi-tui components. No browser, Chromium, or agent-supplied executable code: surfaces remain bounded JSON documents. Users can register their own catalogs and widgets; a renderer-neutral runtime is available for other hosts.
+**pi-a2ui-tui** is a Pi extension that renders [A2UI v1.0](https://a2ui.org/) forms, approval cards, and read-only status panels directly in the terminal, without a browser.
 
-The agent draws the surface and keeps talking. The surface stays live across turns, so declared user actions reach the agent as ordinary follow-up messages. Direct tool calls render in their tool-result row; calls from codemode mount the same interactive card through a durable UI-only session entry, without adding an LLM message or starting an extra turn.
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/LICENSE)
+[![npm version](https://img.shields.io/npm/v/pi-a2ui-tui)](https://www.npmjs.com/package/pi-a2ui-tui)
+[![npm downloads](https://img.shields.io/npm/dm/pi-a2ui-tui)](https://www.npmjs.com/package/pi-a2ui-tui)
+[![Pi extension](https://img.shields.io/badge/Pi-extension-7c3aed)](https://pi.dev/docs/latest/packages)
+[![Pi package](https://img.shields.io/badge/Pi-package-7c3aed)](https://pi.dev/docs/latest/packages)
 
-## Install
+[中文文档](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/README.zh-CN.md) · [Pi Gallery](https://pi.dev/packages/pi-a2ui-tui) · [Pi package docs](https://pi.dev/docs/latest/packages) · [Report an issue](https://github.com/tychenjiajun/pi-a2ui-tui/issues)
 
-Requires Node.js **22.19.0+** and Pi **1.9.0+**. Development uses pnpm **12.28.0** (pinned in `package.json`).
+## Install the Pi A2UI extension
+
+Install from GitHub now:
 
 ```bash
-pi install ./pi-a2ui-tui   # from this repo checkout
+pi install git:github.com/tychenjiajun/pi-a2ui-tui
 ```
+
+After the first npm release, use `pi install npm:pi-a2ui-tui`.
+
+Requires Node.js **22.19.0+** and Pi **1.9.0+**. To try a checkout, run `pnpm install` and `pi -e ./index.ts` from its root (development uses pnpm **12.28.0**).
+
+![pi-a2ui-tui: native A2UI forms and read-only cards in the Pi terminal](https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/preview.png)
+
+## Demo: from a chat question to an interactive terminal form
+
+**Before:** the agent asks for a name and size, and you type both into chat. **After:** edit the coffee-order form with the keyboard and press **Place order** to send the selection; a separate shipping-status card can update without taking focus.
+
+![Animated walkthrough: plain-text coffee-order prompt, A2UI form, and read-only shipping status](https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/demo.gif)
 
 The extension activates its four A2UI tools when a session starts. It keeps the protocol tool names (`present_a2ui`, `update_a2ui`, `list_a2ui_catalogs`, `call_a2ui_renderer`); if another A2UI extension already registered them, this one disables its tools for the session and warns instead of silently overriding.
 
 ## Optional user-decision skill
 
-The package includes the renderer-agnostic [a2ui skill](skills/a2ui/SKILL.md). It helps the agent collect real user input, choices, clarification or approval—an asynchronous `ask_user`-style workflow, even when the user did not explicitly request a UI. Ordinary answers and progress reports stay as text. The skill discovers the active catalog rather than assuming terminal components or host metadata.
+The package includes the renderer-agnostic [a2ui skill](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/skills/a2ui/SKILL.md). It helps the agent collect real user input, choices, clarification or approval—an asynchronous `ask_user`-style workflow, even when the user did not explicitly request a UI. Ordinary answers and progress reports stay as text. The skill discovers the active catalog rather than assuming terminal components or host metadata.
 
 Presenting is not answering: the agent must wait for an actual submitted decision before doing gated work. A displayed default is not consent. Tool schemas, essential guidance and the live catalog work without loading the skill.
 
@@ -34,11 +52,11 @@ add a portable engine fallback, or replace the existing engine.
 Let me add optional constraints and wait for my decision before changing files.
 ```
 
-See [question patterns](skills/a2ui/references/ask-user-patterns.md) for download preferences, scope clarification and publish/review/cancel approval. The runnable [ask-user example](examples/ask-user.json) targets this extension's terminal catalog; it is not a universal A2UI payload.
+See [question patterns](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/skills/a2ui/references/ask-user-patterns.md) for download preferences, scope clarification and publish/review/cancel approval. The runnable [ask-user example](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/ask-user.json) targets this extension's terminal catalog; it is not a universal A2UI payload.
 
-For nested layouts, use Express when discovery advertises it. For complex JSON parameters, prefer codemode when available: parse a matching example or assemble small reusable objects. `messages` must be an array of message objects, not stringified JSON. Small direct calls remain supported. The [construction recipe](skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) is exercised by the real-codemode integration tests.
+For nested layouts, use Express when discovery advertises it. For complex JSON parameters, prefer codemode when available: parse a matching example or assemble small reusable objects. `messages` must be an array of message objects, not stringified JSON. Small direct calls remain supported. The [construction recipe](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/skills/a2ui/references/ask-user-patterns.md#constructing-the-reference-payload) is exercised by the real-codemode integration tests.
 
-## Express input
+## A2UI Express and JSON input
 
 The terminal host accepts both wire JSON and [A2UI Express](https://a2ui.org/concepts/inference-formats/), compiled by the official `@a2ui/agent` SDK. Discovery reports `inputFormats`; request `list_a2ui_catalogs({ includeExpress: true })` for catalog-derived Express signatures and instructions. The default required-first index is a JSON discovery aid, **not** the positional Express contract. Keyword arguments avoid order ambiguity.
 
@@ -67,9 +85,9 @@ Use `update_a2ui({ surfaceId: "name-confirm", express: '$/name="Ada"' })` to upd
 - Each call targets one surface. The tool supplies surface/update context; omit `surface(...)` headers. Surface-less RPC still uses `call_a2ui_renderer`.
 - Source and compiled output are bounded: 64 KiB UTF-8, source/JSON nesting 32, and at most 128 compiled messages. Strings and comments do not count toward source nesting.
 - Compilation errors return `INVALID_EXPRESS`, `path: "#/express"`, and SDK `help`, `line` (one-based) and `column` (zero-based) when available. Failed compilation never applies partial output.
-- Only standard wire messages are persisted. `decompileExpress` from `pi-a2ui-tui/core` converts wire examples back into raw Express; see the [adapter API](docs/EXTENDING.md#express-adapter).
+- Only standard wire messages are persisted. `decompileExpress` from `pi-a2ui-tui/core` converts wire examples back into raw Express; see the [adapter API](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/docs/EXTENDING.md#express-adapter).
 
-## The catalog
+## A2UI terminal component catalog
 
 By default, `list_a2ui_catalogs` returns `urn:pi:a2ui:tui:v1`. User/provider catalogs are listed alongside it. Without `includeSchemas` a catalog is an index of one-line signatures — `Input(value, @checks?, label?, placeholder?, prompt?, submit?)` — plus a description and the component's `allowedParents`/`allowedChildren`, the compact constructor form an A2UI skill generator advertises instead of a JSON Schema. Pass `includeSchemas: true` for the catalog-shaped document: the full JSON Schemas, the `x-props` name index per component, `$schema`, and the standard-type definitions the catalog references derived from the Core SDK and bundled into `$defs`. Component references keep the protocol's canonical `common_types.json#/$defs/...` form, so a reader resolves one by dropping the document name and looking the type up in `$defs` — nothing needs fetching. The built-in catalog contains:
 
@@ -96,7 +114,7 @@ This is an A2UI **protocol client with a Pi-specific catalog**, not an implement
 - **New widget implementations:** use `defineTuiCatalog` and `createA2uiExtension` from `pi-a2ui-tui/api` in a normal trusted Pi extension. Load that provider instead of the default extension so the A2UI tools have one owner.
 - **Other hosts:** `registerA2uiTools(pi, backend)` from `pi-a2ui-tui/tools` registers the same four tools against any `A2uiBackend`, without loading terminal widgets. `pi-a2ui-tui/core` supplies an optional renderer-neutral Node runtime. Interactive browser/desktop rendering still requires that host's adapter and transport.
 
-See the [extension guide](docs/EXTENDING.md), [JSON configuration example](examples/custom-catalog-config/config.json), [runnable Gauge provider](examples/custom-catalog.ts), and [independent headless backend](examples/headless-backend.ts).
+See the [extension guide](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/docs/EXTENDING.md), [JSON configuration example](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/custom-catalog-config/config.json), [runnable Gauge provider](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/custom-catalog.ts), and [independent headless backend](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/headless-backend.ts).
 
 ## Protocol conformance (v1.0)
 
@@ -113,7 +131,7 @@ The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/pack
 
 Catalog compatibility is explicit: the renderer implements its registered catalogs, not an assumed A2UI Basic Catalog.
 
-## Interaction
+## Keyboard controls and focus
 
 Everything happens in one inline card per surface. A muted, wrapping footer explains how to focus it and switch controls; while focused, it also shows the current control's keys (including whether Input Enter has a submit action). Help stays outside the paged body.
 
@@ -168,7 +186,29 @@ deleteSurface; on cancel, send deleteSurface.
 
 Edit the fields locally, then pick a verb: **confirm** is the only message the example sends, and its metadata carries the whole data model. Press **Ctrl+Alt+A** (**Ctrl+Option+A** on macOS) to focus the card, **Tab/Shift+Tab** to move between rows, **Esc** to return to the prompt, and **Ctrl+Q** to fold without deleting. Use a fresh session or delete the old `coffee-order` surface before presenting the example again.
 
-To test a display-only card, leave the coffee form open and ask the agent to present [`examples/shipping-status.json`](examples/shipping-status.json) the same way. Its status can update without taking focus. From the prompt, `Ctrl+Alt+A` still takes you to the coffee form.
+To test a display-only card, leave the coffee form open and ask the agent to present [`examples/shipping-status.json`](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/shipping-status.json) the same way. Its status can update without taking focus. From the prompt, `Ctrl+Alt+A` still takes you to the coffee form.
+
+## FAQ
+
+### Can Pi render A2UI without a browser?
+
+Yes. This extension renders natively with `pi-tui`; it does not launch Chromium or run agent-supplied JavaScript. It supports both A2UI v1.0 wire JSON and A2UI Express input.
+
+### Can an A2UI surface be display-only in Pi?
+
+Yes. The [shipping-status example](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/examples/shipping-status.json) displays tracking information and updates through data binding without buttons or actions. It stays visible without taking keyboard focus from an interactive form.
+
+### How do I focus an A2UI form in Pi?
+
+Press **Ctrl+Alt+A** (**Ctrl+Option+A** on macOS) to focus the newest card with visible controls; use **Tab** and **Shift+Tab** to move among controls. Press **Esc** to return to the prompt. If no card has controls, the shortcut opens the newest card for reading and paging.
+
+### Do Basic Catalog examples from the web run unchanged?
+
+Not necessarily. A2UI defines the message format; each renderer implements a catalog. Use this extension's terminal catalog or a trusted custom catalog, and replace unsupported web-only components when adapting an example.
+
+### Does the Pi A2UI extension work in print, JSON, or RPC mode?
+
+It returns a plain-text rendering in those modes, without accepting user actions. Use interactive Pi TUI mode for forms and approvals, or provide a separate renderer and action bridge.
 
 ## Development
 
@@ -179,10 +219,10 @@ pnpm typecheck
 pnpm lint
 ```
 
-- [docs/A2UI-TUI-ARCHITECTURE.md](docs/A2UI-TUI-ARCHITECTURE.md) — layers, state, limits
-- [examples](examples) — complete surfaces as JSON
-- [skills/a2ui](skills/a2ui) — catalog-driven user-decision workflow for agents
+- [docs/A2UI-TUI-ARCHITECTURE.md](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/docs/A2UI-TUI-ARCHITECTURE.md) — layers, state, limits
+- [examples](https://github.com/tychenjiajun/pi-a2ui-tui/tree/main/examples) — complete surfaces as JSON
+- [skills/a2ui](https://github.com/tychenjiajun/pi-a2ui-tui/tree/main/skills/a2ui) — catalog-driven user-decision workflow for agents
 
 ## License
 
-MIT. See [NOTICE](NOTICE) for the A2UI protocol dependency.
+MIT. See [NOTICE](https://github.com/tychenjiajun/pi-a2ui-tui/blob/main/NOTICE) for the A2UI protocol dependency.
