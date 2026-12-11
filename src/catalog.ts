@@ -391,9 +391,10 @@ values (\`{"@path": "/pointer"}\`, \`{"@call": "formatCurrency", "args": {...}}\
 - \`Image\` reads a \`data:\` URI or an absolute local path of at most 5 MB. Remote
   URLs are never fetched; state a local path or inline data instead.
 - Cards do not automatically take keyboard focus. Ctrl+Alt+A (Ctrl+Option+A on
-  macOS) focuses and opens the newest surface. Tab/Shift+Tab move between rows,
-  Esc returns to the prompt, Ctrl+Q collapses the panel. PgUp/PgDn page a tall surface.
-- Direct calls and codemode calls both mount an interactive inline card; a
+  macOS) opens and focuses the newest card with visible controls, or the newest
+  card if none have controls. Tab/Shift+Tab move between interactive rows, Esc
+  returns to the prompt, Ctrl+Q folds the card, and PgUp/PgDn page a tall card.
+- Direct calls and codemode calls both mount an inline card; a
   nested call uses a durable UI-only entry, not a second agent message.
 
 ## Surface lifecycle

@@ -109,7 +109,7 @@ The protocol layer is the official [`@a2ui/web_core`](https://www.npmjs.com/pack
 - **Capabilities and sync** — `a2uiRendererCapabilities` comes from `getRendererCapabilities` over the live catalog, and `a2uiRendererDataModel` from `getRendererDataModel`, so the advertised catalog ids cannot drift from the rendered catalog; catalog documents are served by `list_a2ui_catalogs`.
 - **Metadata** — surface and component `metadata.extensions`, UAX #31 validation, and the SDK accessor pattern (`metadata`, `setExtension`, `removeExtension`, `onMetadataChanged`). Unknown extension keys are accepted and ignored.
 - **Errors** — protocol codes with JSON Pointer paths: `VALIDATION_FAILED`, `UNALLOWED_PARENT`/`UNALLOWED_CHILD`, `INTEGRITY_ERROR`, `CATALOG_NOT_FOUND`, `EXPRESSION_ERROR`, `EXECUTION_ERROR`, `INVALID_FUNCTION_CALL`. Tool results use the standard error shape (`code`, `surfaceId`, `path`, `message`), and renderer evaluation failures appear in the tool result's `errors` plus the card.
-- **Accessibility** — `@accessibility.hidden` removes a subtree and its focus stops, `label`/`description` are exposed to the host, `live: polite|assertive` announces changed text, and labels are inferred from visible content when none are declared.
+- **Accessibility** — `@accessibility.hidden` removes a subtree and its focus stops, `label`/`description` are exposed to the host, `live: polite|assertive` announces changed text, and labels are inferred from visible content when none are declared. Hiding the focused control moves focus to the surviving control at the same position rather than restarting at the first one.
 
 Catalog compatibility is explicit: the renderer implements its registered catalogs, not an assumed A2UI Basic Catalog.
 
@@ -117,11 +117,12 @@ Catalog compatibility is explicit: the renderer implements its registered catalo
 
 Everything happens in one inline card per surface. A muted, wrapping footer explains how to focus it and switch controls; while focused, it also shows the current control's keys (including whether Input Enter has a submit action). Help stays outside the paged body.
 
-- Cards do not automatically take keyboard focus. `Ctrl+Alt+A` (`Ctrl+Option+A` on macOS) opens and focuses the newest surface. Clicking the body focuses it in fullscreen mode.
+- Cards do not automatically take keyboard focus. `Ctrl+Alt+A` (`Ctrl+Option+A` on macOS) opens and focuses the newest card with visible controls, or the newest card if none have controls. Clicking the body focuses that card in fullscreen mode.
 - `Tab` / `Shift+Tab` move between interactive rows (`Input`, `SelectList`, `SettingsList`, and any component carrying an `action`).
 - `Enter` activates the focused action row or fires an Input's explicit `submit` action. An Input without `submit` does nothing on Enter; there is no implicit whole-surface submit. `Space` works on action-only rows.
 - `Esc` returns the keyboard to the prompt without destroying the surface.
-- `Ctrl+Q` folds the card and returns focus to the prompt; `Ctrl+Alt+A` opens and focuses the newest surface again.
+- `Ctrl+Q` folds the card and returns focus to the prompt; use `Ctrl+Alt+A` to open and focus a card again.
+- Focus is host policy, not A2UI: it only ever moves into a card on request, and leaving (or losing) a card always hands the keyboard back to the prompt editor — never to another card, never to nothing. `deleteSurface` blurs the card and leaves an inert tombstone line, so a deleted surface cannot swallow the next keystrokes.
 - `PgUp` / `PgDn` page a surface taller than 40 rows.
 - `/a2ui-guidance` (optionally `on` or `off`) is the one command that shows or hides that footer and the fold hint; the header, body and page position stay visible.
 
@@ -166,6 +167,8 @@ deleteSurface; on cancel, send deleteSurface.
 ```
 
 Edit the fields locally, then pick a verb: **confirm** is the only message the example sends, and its metadata carries the whole data model. Press **Ctrl+Alt+A** (**Ctrl+Option+A** on macOS) to focus the card, **Tab/Shift+Tab** to move between rows, **Esc** to return to the prompt, and **Ctrl+Q** to fold without deleting. Use a fresh session or delete the old `coffee-order` surface before presenting the example again.
+
+To test a display-only card, leave the coffee form open and ask the agent to present [`examples/shipping-status.json`](examples/shipping-status.json) the same way. Its status can update without taking focus. From the prompt, `Ctrl+Alt+A` still takes you to the coffee form.
 
 ## Development
 

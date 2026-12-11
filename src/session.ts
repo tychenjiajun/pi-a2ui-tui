@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
+import type { Component, TUI } from "@earendil-works/pi-tui";
 import { InlineSurfaceCard, type CardState } from "./card.js";
 import { Surface, type SurfaceError } from "./surface.js";
 import type { RenderHost } from "./renderer.js";
@@ -60,6 +60,7 @@ export class Session {
   private readonly errors = new Map<string, string>();
   private readonly order: string[] = [];
   private readonly persisted = new Map<string, string>();
+  private previousFocus?: Component;
   private guidanceVisible = true;
   private readonly themeProxy: Theme = new Proxy({} as Theme, {
     get: (_target, property) => {
@@ -196,6 +197,10 @@ export class Session {
 
   private focus(card: InlineSurfaceCard): void {
     if (!this.tui) return;
+    const current = this.focusedComponent();
+    // Remember the component that owns the keyboard between cards (Pi's prompt
+    // editor) so leaving a card hands input back instead of stranding it.
+    if (current && current !== card && !(current instanceof InlineSurfaceCard)) this.previousFocus = current;
     this.tui.setFocus(card);
     card.focused = true;
     this.requestRender();
@@ -203,24 +208,65 @@ export class Session {
 
   private blur(card: InlineSurfaceCard): void {
     if (!this.tui) return;
-    const tui = this.tui as TUI & { getFocusedComponent?(): unknown };
-    if (tui.getFocusedComponent?.() === card) this.tui.setFocus(null);
+    if (this.focusedComponent() === card) this.tui.setFocus(this.restoreFocus());
     card.focused = false;
     this.requestRender();
   }
 
-  /** Give the newest ready surface the keyboard. */
+  private focusedComponent(): Component | null {
+    const tui = this.tui as (TUI & { getFocusedComponent?(): Component | null }) | undefined;
+    return tui?.getFocusedComponent?.() ?? null;
+  }
+
+  /** The mounted component that should own input while no card does. */
+  private restoreFocus(): Component | null {
+    const previous = this.previousFocus;
+    if (previous && this.mounted().includes(previous)) return previous;
+    // The remembered component can be unmounted (dialog closed, TUI remounted):
+    // `setFocus(null)` would swallow every keystroke, so find the prompt editor.
+    return (
+      this.mounted().find((component) => {
+        const candidate = component as Component & { getText?: unknown; handleInput?: unknown };
+        return typeof candidate.getText === "function" && typeof candidate.handleInput === "function";
+      }) ?? null
+    );
+  }
+
+  /** Components currently reachable from the TUI root, as input routing sees them. */
+  private mounted(): Component[] {
+    const found: Component[] = [];
+    const seen = new Set<unknown>();
+    const children = Array.isArray(this.tui?.children) ? this.tui.children : [];
+    const stack: unknown[] = [...children];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || seen.has(node)) continue;
+      seen.add(node);
+      if (typeof (node as Component).render === "function") found.push(node as Component);
+      const nested = (node as { children?: unknown }).children;
+      if (Array.isArray(nested)) stack.push(...nested);
+    }
+    return found;
+  }
+
+  /** Prefer the newest card with visible controls; keep a read-only card reachable for paging. */
   focusNewest(): boolean {
+    let target: InlineSurfaceCard | undefined;
     for (const surfaceId of [...this.order].reverse()) {
       const surface = this.surfaces.get(surfaceId);
       if (!surface) continue;
       const card = this.cards.get(surface.cardId);
       if (!card) continue;
-      card.open = true;
-      this.focus(card);
-      return true;
+      target ??= card;
+      if (surface.renderer.hasVisibleControls()) {
+        target = card;
+        break;
+      }
     }
-    return false;
+    if (!target) return false;
+    target.open = true;
+    this.focus(target);
+    return true;
   }
 
   present(params: { title: string; messages: unknown }): PresentResult {
@@ -320,12 +366,17 @@ export class Session {
   }
 
   private drop(surfaceId: string): void {
-    this.surfaces.get(surfaceId)?.dispose();
+    const surface = this.surfaces.get(surfaceId);
+    surface?.dispose();
     this.surfaces.delete(surfaceId);
     this.titles.delete(surfaceId);
     this.persisted.delete(surfaceId);
     const index = this.order.indexOf(surfaceId);
     if (index >= 0) this.order.splice(index, 1);
+    // A deleted surface must not keep the keyboard: the card stays in the
+    // transcript as a tombstone, but input belongs to the prompt again.
+    const card = surface ? this.cards.get(surface.cardId) : undefined;
+    if (card?.focused) this.blur(card);
     this.requestRender();
   }
 
@@ -396,8 +447,9 @@ export class Session {
     this.errors.clear();
     this.order.length = 0;
     this.persisted.clear();
-    for (const card of this.cards.values()) card.focused = false;
+    for (const card of this.cards.values()) if (card.focused) this.blur(card);
     this.cards.clear();
+    this.previousFocus = undefined;
     this.requestRender();
   }
 }

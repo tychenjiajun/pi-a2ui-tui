@@ -6,7 +6,7 @@ import { Session } from "../src/session.js";
 
 const pi = { appendEntry() {}, sendMessage() {} } as unknown as ExtensionAPI;
 
-for (const file of ["coffee-order", "release-checklist", "ask-user"]) {
+for (const file of ["coffee-order", "release-checklist", "ask-user", "shipping-status"]) {
   test(`example ${file} renders without warnings`, () => {
     const spec = JSON.parse(readFileSync(new URL(`../examples/${file}.json`, import.meta.url), "utf8")) as {
       title: string;

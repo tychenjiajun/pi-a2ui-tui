@@ -99,7 +99,7 @@ export class InlineSurfaceCard implements Component {
     if (!this.open) {
       const lines = [header];
       if (guidance) {
-        const summary = `${this.pages.rows} row${this.pages.rows === 1 ? "" : "s"} · ${this.hooks.mouse ? "click to open" : `${FOCUS_SHORTCUT} open newest`}`;
+        const summary = `${this.pages.rows} row${this.pages.rows === 1 ? "" : "s"} · ${this.hooks.mouse ? "click to open" : `${FOCUS_SHORTCUT} open a card`}`;
         lines.push(...this.helpLines(summary));
       }
       this.height = lines.length;
@@ -127,7 +127,7 @@ export class InlineSurfaceCard implements Component {
     }
     const hints = this.focused
       ? (surface?.renderer.inputHints() ?? [])
-      : [`${FOCUS_SHORTCUT} focus newest`, ...(this.hooks.mouse ? ["click body to focus"] : [])];
+      : [`${FOCUS_SHORTCUT} focus a card`, ...(this.hooks.mouse ? ["click body to focus"] : [])];
     if (surface?.renderer.stopsCount) hints.push("Tab next", "Shift+Tab previous");
     hints.push("Esc chat", "Ctrl+Q fold");
     if (guidance) lines.push(...this.helpLines(hints.join(" · ")));

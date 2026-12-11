@@ -344,6 +344,7 @@ export class SurfaceRenderer {
   private readonly definitions = new Map<string, WidgetDefinition | undefined>();
   private stops: NodeWidget[] = [];
   private focus: string | undefined;
+  private lastFocusIndex = 0;
   private rendered: string[] = [];
   private entries: AccessibilityEntry[] = [];
   private readonly announced = new Map<string, string>();
@@ -380,6 +381,17 @@ export class SurfaceRenderer {
 
   get stopsCount(): number {
     return this.stops.length;
+  }
+
+  /** Check the resolved tree without laying out a card that may never have rendered. */
+  hasVisibleControls(): boolean {
+    const visit = (node: ComponentNode): boolean => {
+      const props = getValue(node.props) ?? {};
+      if (accessibilityOf(props).hidden || node.state === "unknown-type" || !widgetDefinition(node)) return false;
+      return isInteractiveNode(node, props) || childrenOf(node, props).some(visit);
+    };
+    const root = this.rootNode();
+    return root ? visit(root) : false;
   }
 
   /** Component types present in the tree that this catalog does not implement. */
@@ -499,7 +511,11 @@ export class SurfaceRenderer {
       this.focusFlags.clear();
       return;
     }
-    if (!this.stops.some((stop) => stop.node.instanceId === this.focus)) this.focus = this.stops[0]!.node.instanceId;
+    const index = this.stops.findIndex((stop) => stop.node.instanceId === this.focus);
+    // A focused control can vanish (hidden subtree, filtered collection, replaced
+    // component). Stay at its position instead of jumping back to the first one.
+    if (index < 0) this.focus = this.stops[Math.min(this.lastFocusIndex, this.stops.length - 1)]!.node.instanceId;
+    else this.lastFocusIndex = index;
     let changed = false;
     for (const stop of this.stops) {
       const focused = stop.node.instanceId === this.focus;

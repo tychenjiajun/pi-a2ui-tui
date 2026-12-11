@@ -42,7 +42,7 @@ export function installTuiPresentation(pi: ExtensionAPI, session: Session): A2ui
     return new Text(theme.fg("muted", "A2UI action · " + terminalText(text).slice(0, 2000)), 0, 0);
   });
   pi.registerShortcut("ctrl+alt+a", {
-    description: "Focus the newest A2UI surface",
+    description: "Focus the newest A2UI card with controls, or the newest card if none have controls",
     handler: async (ctx) => {
       if (!session.focusNewest()) ctx.ui.notify("No live A2UI surface to focus.", "info");
     },

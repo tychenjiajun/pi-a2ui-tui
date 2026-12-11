@@ -1,0 +1,19 @@
+{
+  "title": "Shipping status",
+  "messages": [
+    {
+      "version": "1.0",
+      "createSurface": {
+        "surfaceId": "shipping-status",
+        "catalogId": "urn:pi:a2ui:tui:v1",
+        "components": [
+          { "id": "root", "component": "VStack", "children": ["tracking", "status", "delivery"] },
+          { "id": "tracking", "component": "Text", "text": "Tracking: PKG-1042" },
+          { "id": "status", "component": "Text", "text": { "@path": "/status" } },
+          { "id": "delivery", "component": "Text", "text": "Estimated delivery: Today" }
+        ],
+        "dataModel": { "status": "Out for delivery" }
+      }
+    }
+  ]
+}

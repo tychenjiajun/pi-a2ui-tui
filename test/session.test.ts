@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Session } from "../src/session.js";
+import type { Component } from "@earendil-works/pi-tui";
 import { plainBlock } from "../src/protocol.js";
+import { plainTheme } from "./helpers.js";
 
 interface Entry {
   type: string;
@@ -285,5 +288,157 @@ test("actions reach the agent as a follow-up message", async () => {
   const message = sent[0] as { customType: string; content: string; display: boolean };
   assert.equal(message.customType, "a2ui-response");
   assert.match(message.content, /buy/);
+  session.dispose();
+});
+
+/** A Pi-like TUI: the prompt editor is a mounted child and owns input by default. */
+function fakeTui() {
+  const editor = {
+    render: () => [],
+    handleInput() {},
+    getText: () => "",
+  } as unknown as Component;
+  let focused: Component | null = editor;
+  const tui = {
+    mode: "regular",
+    children: [editor] as Component[],
+    requestRender: () => {},
+    setFocus: (component: Component | null) => {
+      focused = component;
+    },
+    getFocusedComponent: () => focused,
+  };
+  return { tui, editor, focused: () => focused };
+}
+
+function tuiContext(tui: unknown, entries: Entry[]): ExtensionContext {
+  return {
+    mode: "tui",
+    ui: {
+      notify: () => {},
+      setWidget: (_key: string, content: unknown) => {
+        if (typeof content === "function") (content as (tui: unknown, theme: unknown) => unknown)(tui, plainTheme);
+      },
+    },
+    sessionManager: { getBranch: () => entries },
+  } as unknown as ExtensionContext;
+}
+
+function tuiSession() {
+  const entries: Entry[] = [];
+  const session = new Session(fakePi(entries));
+  const host = fakeTui();
+  session.bind(tuiContext(host.tui, entries));
+  session.present({ title: "Order", messages: presentMessages() });
+  assert.ok(session.focusNewest(), "the surface can take the keyboard");
+  assert.notEqual(host.focused(), host.editor, "focusing a card moves input away from the prompt");
+  return { session, host };
+}
+
+test("deleting a focused surface returns the keyboard to the prompt", () => {
+  const { session, host } = tuiSession();
+  session.update("s1", [{ version: "1.0", deleteSurface: { surfaceId: "s1" } }]);
+  assert.deepEqual(session.surfaceIds(), []);
+  assert.equal(host.focused(), host.editor, "a deleted surface must not keep input");
+  session.dispose();
+});
+
+test("folding or escaping a focused card returns the keyboard to the prompt", () => {
+  for (const key of ["\u001b", "\u0011"]) {
+    const { session, host } = tuiSession();
+    const card = session.card({ surfaceId: "s1", cardId: session["surfaces"].get("s1")!.cardId, title: "Order" });
+    card.handleInput(key);
+    assert.equal(host.focused(), host.editor, `${key === "\u001b" ? "Esc" : "Ctrl+Q"} returns input`);
+    assert.equal(session.surfaceIds().length, 1, "leaving the card does not delete the surface");
+    session.dispose();
+  }
+});
+
+test("the focus shortcut prefers an earlier form over a newer shipping status", (t) => {
+  const entries: Entry[] = [];
+  const session = new Session(fakePi(entries));
+  t.after(() => session.dispose());
+  const host = fakeTui();
+  session.bind(tuiContext(host.tui, entries));
+  const form = session.card(session.present({ title: "Order", messages: presentMessages() }));
+  form.open = false;
+  const shippingStatus = JSON.parse(readFileSync(new URL("../examples/shipping-status.json", import.meta.url), "utf8"));
+  const status = session.card(session.present(shippingStatus));
+  assert.match(plainBlock(status.render(80).join("\n")), /Out for delivery/);
+  assert.equal(host.focused(), host.editor, "presenting a status does not take the keyboard");
+
+  assert.ok(session.focusNewest());
+  assert.equal(host.focused(), form);
+  assert.equal(form.open, true, "the shortcut can find a folded form that has never rendered");
+  assert.equal(status.open, true, "skipping a display-only card does not hide it");
+  session.update("shipping-status", [
+    { version: "1.0", updateDataModel: { surfaceId: "shipping-status", path: "/status", value: "Delivered" } },
+  ]);
+  assert.match(plainBlock(status.render(80).join("\n")), /Delivered/);
+  assert.equal(host.focused(), form, "a status update does not interrupt the form");
+
+  session.update("s1", [{ version: "1.0", deleteSurface: { surfaceId: "s1" } }]);
+  assert.ok(session.focusNewest());
+  assert.equal(host.focused(), status, "the newest display-only card is still keyboard reachable as a fallback");
+});
+
+test("the focus shortcut tracks controls hidden by a data binding", (t) => {
+  const entries: Entry[] = [];
+  const session = new Session(fakePi(entries));
+  t.after(() => session.dispose());
+  const host = fakeTui();
+  session.bind(tuiContext(host.tui, entries));
+  const first = session.card(session.present({ title: "First order", messages: presentMessages() }));
+  const { createSurface } = presentMessages({ name: "Grace", hidden: true })[0]!;
+  const second = session.card(session.present({
+    title: "Second order",
+    messages: [{
+      version: "1.0",
+      createSurface: {
+        ...createSurface,
+        surfaceId: "s2",
+        components: createSurface.components.map((component) =>
+          component.id === "root" ? { ...component, "@accessibility": { hidden: { "@path": "/hidden" } } } : component),
+      },
+    }],
+  }));
+  assert.ok(session.focusNewest());
+  assert.equal(host.focused(), first, "a hidden subtree cannot make a card eligible");
+
+  session.update("s2", [{ version: "1.0", updateDataModel: { surfaceId: "s2", path: "/hidden", value: false } }]);
+  assert.equal(host.focused(), first, "revealing controls does not automatically take the keyboard");
+  assert.ok(session.focusNewest());
+  assert.equal(host.focused(), second, "the shortcut sees the newly visible controls before the card renders");
+});
+
+test("focus survives the remembered component being unmounted", () => {
+  const entries: Entry[] = [];
+  const session = new Session(fakePi(entries));
+  const host = fakeTui();
+  session.bind(tuiContext(host.tui, entries));
+  session.present({ title: "Order", messages: presentMessages() });
+  assert.ok(session.focusNewest());
+  // Pi remounts its editor (custom editor, dialog) while the card held focus.
+  const replacement = { render: () => [], handleInput() {}, getText: () => "" } as unknown as Component;
+  host.tui.children = [replacement];
+  session.update("s1", [{ version: "1.0", deleteSurface: { surfaceId: "s1" } }]);
+  assert.equal(host.focused(), replacement, "input goes to the mounted prompt editor");
+  session.dispose();
+});
+
+test("deleting the focused surface does not hand input to another live card", () => {
+  const entries: Entry[] = [];
+  const session = new Session(fakePi(entries));
+  const host = fakeTui();
+  session.bind(tuiContext(host.tui, entries));
+  session.present({ title: "First", messages: presentMessages() });
+  session.present({ title: "Second", messages: presentMessages({ name: "Grace" }).map((message) => ({
+    ...message,
+    createSurface: { ...message.createSurface, surfaceId: "s2" },
+  })) });
+  assert.ok(session.focusNewest(), "the newest surface takes the keyboard");
+  session.update("s2", [{ version: "1.0", deleteSurface: { surfaceId: "s2" } }]);
+  assert.deepEqual(session.surfaceIds(), ["s1"]);
+  assert.equal(host.focused(), host.editor, "input goes back to the prompt, not to the sibling card");
   session.dispose();
 });

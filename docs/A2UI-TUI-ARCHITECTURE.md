@@ -37,9 +37,11 @@ Express 与 `messages` 二选一，编译后均进入原有 wire 校验与运行
 
 ## 焦点与输入
 
-- 卡片不会自动抢占焦点；`Ctrl+Alt+A`（macOS 为 `Ctrl+Option+A`）展开并聚焦最新 surface。全屏模式下点击卡片正文也能聚焦。
+- 卡片不会自动抢占焦点；`Ctrl+Alt+A`（macOS 为 `Ctrl+Option+A`）展开并聚焦最新的、包含可见控件的卡片；若没有这类卡片，则聚焦最新卡片。全屏模式下点击卡片正文也能聚焦该卡片。
 - `Tab`/`Shift+Tab` 在交互行之间移动（`Input`、`SelectList`、`SettingsList` 以及带 `action` 的组件）。
 - `Enter` 激活 action 行或触发 Input 的显式 `submit`；未声明 `submit` 的 Input 不隐式提交整个 surface。`Esc` 把键盘归还编辑器；`Ctrl+Q` 折叠卡片并归还焦点；`PgUp`/`PgDn` 翻页（正文最多 40 行/页）。
+- 焦点是本宿主的策略，A2UI 协议不定义：卡片只在用户要求时取得焦点，离开卡片（`Esc`、`Ctrl+Q`、surface 被删除、会话切换）一律把键盘还给编辑器，既不会交给另一张卡片，也不会留空。`deleteSurface` 会立即取消聚焦，卡片退化为不可交互的墓碑行，后续按键不会被吞掉。
+- `@accessibility.hidden` 使子树连同其焦点停靠点一起消失；若被隐藏的正是当前焦点，焦点落在同一序号上的下一个停靠点，而不是回到第一个控件。
 - 光标由 pi-tui 的 `CURSOR_MARKER` 机制定位：卡片是焦点组件，其渲染输出中的标记由 TUI 解析。
 - 值编辑直接写入 `DataModel`；`@checks` 重新求值，首条失败信息显示在字段下方。
 - 卡片底部自动渲染低对比度的操作提示：未聚焦时显示平台对应的聚焦快捷键，全屏模式下同时提示点击正文；聚焦后根据当前控件显示编辑、提交、列表选择或设置切换按键。只有绑定了 `Input.submit` 才提示 Enter 提交。提示自动换行，位于正文分页之外；提示、页码和诊断区域的点击不激活正文 action。

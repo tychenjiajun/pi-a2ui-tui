@@ -116,10 +116,10 @@ root = VStack([
 
 每个 surface 是一张聊天记录内的交互卡片。卡片底部有低对比度、自动换行的操作提示：未聚焦时说明如何聚焦，聚焦后显示当前控件的按键（包括 Input 的 Enter 是否绑定提交）。提示区不占用正文分页行数。
 
-- 卡片不会自动抢占键盘焦点；`Ctrl+Alt+A`（macOS 为 `Ctrl+Option+A`）展开并聚焦最新 surface。全屏模式下点击卡片正文也能聚焦。
+- 卡片不会自动抢占键盘焦点；`Ctrl+Alt+A`（macOS 为 `Ctrl+Option+A`）展开并聚焦最新的、包含可见控件的卡片；若没有这类卡片，则聚焦最新卡片。全屏模式下点击卡片正文也能聚焦该卡片。
 - `Tab` / `Shift+Tab` 在交互行之间移动（`Input`、`SelectList`、`SettingsList`，以及带 `action` 的组件）。
 - `Enter` 激活焦点 action 行或触发 Input 显式声明的 `submit`；未声明 `submit` 的 Input 按 Enter 不会提交，也不存在隐式的整张 surface 提交。`Esc` 把键盘还给编辑器且不销毁 surface。
-- `Ctrl+Q` 折叠卡片并归还焦点；`Ctrl+Alt+A` 再次展开并聚焦最新 surface。
+- `Ctrl+Q` 折叠卡片并归还焦点；可用 `Ctrl+Alt+A` 再次展开并聚焦卡片。
 - 超过 40 行时用 `PgUp`/`PgDn` 翻页。
 - `/a2ui-guidance`（可带 `on` 或 `off`）是控制是否显示该提示区与折叠提示的唯一命令；卡片标题、正文和页码位置始终保留。
 

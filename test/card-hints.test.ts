@@ -69,7 +69,7 @@ test("unfocused surfaces explain focus and switching controls without stealing f
   const f = makeCard(controls);
   t.after(() => f.fixture.dispose());
   const text = f.text();
-  assert.ok(text.includes(`${focusKey} focus newest`));
+  assert.ok(text.includes(`${focusKey} focus a card`));
   assert.match(text, /Tab next/);
   assert.match(text, /Shift\+Tab previous/);
   assert.match(text, /Esc chat/);
@@ -95,7 +95,7 @@ test("focused help follows the selected control and only promises Input submissi
   f.card.handleInput("\t");
   assert.match(f.text(), /Enter activate/);
   f.card.handleInput("\u001b");
-  assert.ok(f.text().includes(`${focusKey} focus newest`));
+  assert.ok(f.text().includes(`${focusKey} focus a card`));
 });
 
 test("Tab and Shift+Tab switch editable fields without mixing their values", (t) => {
@@ -132,7 +132,7 @@ test("help wraps in narrow cards and folded cards show a usable reopen shortcut"
   }
   f.card.handleInput("\u0011");
   const folded = f.text();
-  assert.ok(folded.includes(`${focusKey} open newest`));
+  assert.ok(folded.includes(`${focusKey} open a card`));
   assert.doesNotMatch(folded, /Enter to open/);
   for (const width of [1, 8, 20, 40]) {
     assert.ok(
@@ -155,12 +155,12 @@ test("hidden guidance keeps the surface but drops the shortcut lines", (t) => {
   assert.match(open, /First/, "the body still renders");
   assert.doesNotMatch(open, /Ctrl\+Q fold/);
   assert.doesNotMatch(open, /Esc chat/);
-  assert.doesNotMatch(open, /focus newest/);
+  assert.doesNotMatch(open, /focus a card/);
   f.card.handleInput("\u0011");
   const folded = f.text();
   assert.match(folded, /Controls/, "the fold control stays available");
   assert.doesNotMatch(folded, /click to open/);
-  assert.doesNotMatch(folded, /open newest/);
+  assert.doesNotMatch(folded, /open a card/);
 });
 
 test("hidden guidance keeps the page position without the key hint", (t) => {
