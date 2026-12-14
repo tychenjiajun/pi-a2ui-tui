@@ -229,7 +229,7 @@ test("real Pi codemode accepts Express, preserves local edits across root update
 test("the documented Express example compiles and mounts through real codemode", async (t) => {
   const f = await fixture(t);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const section = readme.split("## Express input")[1]!;
+  const section = readme.split("## A2UI Express and JSON input")[1]!;
   const block = section.match(/```js\n([\s\S]*?)\n```/);
   assert.ok(block, "the Express instructions include an executable codemode example");
   const result = await f.run(block[1]!);

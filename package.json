@@ -1,6 +1,6 @@
 {
   "name": "pi-a2ui-tui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pi extension for A2UI v1.0 in the terminal. Render keyboard-accessible forms, approval cards, and read-only dashboards from A2UI JSON or Express. No browser required.",
   "keywords": [
     "a2ui",
@@ -13,15 +13,15 @@
     "terminal-ui",
     "tui"
   ],
-  "author": "Jiajun Chen",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/tychenjiajun/pi-a2ui-tui.git"
-  },
   "homepage": "https://pi.dev/packages/pi-a2ui-tui",
   "bugs": {
     "url": "https://github.com/tychenjiajun/pi-a2ui-tui/issues"
+  },
+  "license": "MIT",
+  "author": "Jiajun Chen",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tychenjiajun/pi-a2ui-tui.git"
   },
   "files": [
     "index.ts",
@@ -51,20 +51,20 @@
     "test": "tsx --test --test-concurrency=1 test/*.test.ts"
   },
   "dependencies": {
-    "@a2ui/agent": "0.3.0",
-    "@a2ui/web_core": "0.17.0",
-    "zod": "3.25.76"
+    "@a2ui/agent": "0.4.0",
+    "@a2ui/web_core": "0.18.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.9.0",
-    "@earendil-works/pi-coding-agent": "1.9.0",
-    "@earendil-works/pi-tui": "1.9.0",
-    "@types/node": "^26.6.11",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "@types/node": "^26.6.12",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
-    "tsx": "^4.23.15",
-    "typebox": "^1.4.8",
+    "tsx": "^4.23.16",
+    "typebox": "^1.4.9",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {
@@ -75,7 +75,7 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "packageManager": "pnpm@12.28.0",
+  "packageManager": "pnpm@12.29.0",
   "pi": {
     "extensions": [
       "./index.ts"
