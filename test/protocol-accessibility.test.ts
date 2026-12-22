@@ -122,18 +122,21 @@ test("a hidden live region does not announce", () => {
 });
 
 test("hiding the focused control keeps focus at its position instead of restarting", () => {
-  const fixture = createSurface([
-    { id: "root", component: "VStack", children: ["first", "second", "third"] },
-    { id: "first", component: "Text", text: "one", action: { event: { name: "one" } } },
-    {
-      id: "second",
-      component: "Text",
-      text: "two",
-      action: { event: { name: "two" } },
-      "@accessibility": { hidden: { "@path": "/hideSecond" } },
-    },
-    { id: "third", component: "Text", text: "three", action: { event: { name: "three" } } },
-  ], { hideSecond: false });
+  const fixture = createSurface(
+    [
+      { id: "root", component: "VStack", children: ["first", "second", "third"] },
+      { id: "first", component: "Text", text: "one", action: { event: { name: "one" } } },
+      {
+        id: "second",
+        component: "Text",
+        text: "two",
+        action: { event: { name: "two" } },
+        "@accessibility": { hidden: { "@path": "/hideSecond" } },
+      },
+      { id: "third", component: "Text", text: "three", action: { event: { name: "three" } } },
+    ],
+    { hideSecond: false },
+  );
   fixture.render(40);
   assert.equal(fixture.surface.renderer.stopsCount, 3);
   fixture.surface.renderer.cycle(1);

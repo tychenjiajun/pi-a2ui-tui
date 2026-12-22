@@ -20,7 +20,7 @@ pi install git:github.com/tychenjiajun/pi-a2ui-tui
 
 首次发布到 npm 后，可使用 `pi install npm:pi-a2ui-tui`。
 
-需要 Node.js **22.19.0+** 和 Pi **1.10.0+**。如需试用本地检出的源码，在项目根目录执行 `pnpm install` 和 `pi -e ./index.ts`（开发使用 pnpm **12.29.0**）。
+需要 Node.js **22.19.0+** 和 Pi **1.11.0+**。如需试用本地检出的源码，在项目根目录执行 `pnpm install` 和 `pi -e ./index.ts`（开发使用 pnpm **12.30.1**）。
 
 ![pi-a2ui-tui：Pi 终端原生渲染 A2UI 表单和只读卡片](https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/preview.png)
 

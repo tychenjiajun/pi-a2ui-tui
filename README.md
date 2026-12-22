@@ -20,7 +20,7 @@ pi install git:github.com/tychenjiajun/pi-a2ui-tui
 
 After the first npm release, use `pi install npm:pi-a2ui-tui`.
 
-Requires Node.js **22.19.0+** and Pi **1.10.0+**. To try a checkout, run `pnpm install` and `pi -e ./index.ts` from its root (development uses pnpm **12.29.0**).
+Requires Node.js **22.19.0+** and Pi **1.11.0+**. To try a checkout, run `pnpm install` and `pi -e ./index.ts` from its root (development uses pnpm **12.30.1**).
 
 ![pi-a2ui-tui: native A2UI forms and read-only cards in the Pi terminal](https://raw.githubusercontent.com/tychenjiajun/pi-a2ui-tui/main/assets/preview.png)
 

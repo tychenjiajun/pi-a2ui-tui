@@ -390,18 +390,25 @@ test("the focus shortcut tracks controls hidden by a data binding", (t) => {
   session.bind(tuiContext(host.tui, entries));
   const first = session.card(session.present({ title: "First order", messages: presentMessages() }));
   const { createSurface } = presentMessages({ name: "Grace", hidden: true })[0]!;
-  const second = session.card(session.present({
-    title: "Second order",
-    messages: [{
-      version: "1.0",
-      createSurface: {
-        ...createSurface,
-        surfaceId: "s2",
-        components: createSurface.components.map((component) =>
-          component.id === "root" ? { ...component, "@accessibility": { hidden: { "@path": "/hidden" } } } : component),
-      },
-    }],
-  }));
+  const second = session.card(
+    session.present({
+      title: "Second order",
+      messages: [
+        {
+          version: "1.0",
+          createSurface: {
+            ...createSurface,
+            surfaceId: "s2",
+            components: createSurface.components.map((component) =>
+              component.id === "root"
+                ? { ...component, "@accessibility": { hidden: { "@path": "/hidden" } } }
+                : component,
+            ),
+          },
+        },
+      ],
+    }),
+  );
   assert.ok(session.focusNewest());
   assert.equal(host.focused(), first, "a hidden subtree cannot make a card eligible");
 
@@ -432,10 +439,13 @@ test("deleting the focused surface does not hand input to another live card", ()
   const host = fakeTui();
   session.bind(tuiContext(host.tui, entries));
   session.present({ title: "First", messages: presentMessages() });
-  session.present({ title: "Second", messages: presentMessages({ name: "Grace" }).map((message) => ({
-    ...message,
-    createSurface: { ...message.createSurface, surfaceId: "s2" },
-  })) });
+  session.present({
+    title: "Second",
+    messages: presentMessages({ name: "Grace" }).map((message) => ({
+      ...message,
+      createSurface: { ...message.createSurface, surfaceId: "s2" },
+    })),
+  });
   assert.ok(session.focusNewest(), "the newest surface takes the keyboard");
   session.update("s2", [{ version: "1.0", deleteSurface: { surfaceId: "s2" } }]);
   assert.deepEqual(session.surfaceIds(), ["s1"]);
